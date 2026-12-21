@@ -1,0 +1,310 @@
+// Rebranché — accès au système : montages, trousseau, réseau, Bonjour.
+
+import Foundation
+import AppKit
+import Network
+import NetFS
+import Security
+import OSLog
+import dnssd
+import UserNotifications
+import UniformTypeIdentifiers
+import RebrancheCore
+
+let log = Logger(subsystem: "io.github.djmapmusic.rebranche", category: "app")
+
+// MARK: - Table des montages
+
+private func cString<T>(_ tuple: inout T) -> String {
+    withUnsafePointer(to: &tuple) {
+        $0.withMemoryRebound(to: CChar.self, capacity: MemoryLayout<T>.size) { String(cString: $0) }
+    }
+}
+
+/// Liste les partages SMB montés en ce moment (lecture non bloquante, même si un serveur ne répond plus).
+func currentSMBMounts() -> [MountedShare] {
+    var buf: UnsafeMutablePointer<statfs>?
+    let n = getmntinfo(&buf, MNT_NOWAIT)
+    guard n > 0, let b = buf else { return [] }
+    var out: [MountedShare] = []
+    for i in 0..<Int(n) {
+        var fs = b[i]
+        guard cString(&fs.f_fstypename) == "smbfs",
+              let src = parseMountSource(cString(&fs.f_mntfromname)) else { continue }
+        out.append(MountedShare(host: src.host, share: src.share, path: cString(&fs.f_mntonname)))
+    }
+    return out.sorted { $0.share.localizedCaseInsensitiveCompare($1.share) == .orderedAscending }
+}
+
+// MARK: - Trousseau
+
+/// Nom d'utilisateur mémorisé dans le trousseau pour ce serveur (jamais le mot de passe).
+func keychainAccount(for server: Server) -> String? {
+    let n = normHost(server.host)
+    let candidates = [n, cleanHost(server.host), n + ".local", server.name, server.name + "._smb._tcp.local"]
+    for c in Set(candidates) {
+        let q: [String: Any] = [
+            kSecClass as String: kSecClassInternetPassword,
+            kSecAttrServer as String: c,
+            kSecAttrProtocol as String: kSecAttrProtocolSMB,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+           let d = item as? [String: Any],
+           let acct = d[kSecAttrAccount as String] as? String, !acct.isEmpty {
+            return acct
+        }
+    }
+    return nil
+}
+
+// MARK: - Réseau
+
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+    func run(_ f: () -> Void) {
+        lock.lock(); defer { lock.unlock() }
+        if !done { done = true; f() }
+    }
+}
+
+/// Le serveur répond-il sur le port SMB (445) ?
+func isReachable(_ host: String, timeout: Double = 3) async -> Bool {
+    await withCheckedContinuation { cont in
+        let once = Once()
+        let conn = NWConnection(host: NWEndpoint.Host(host), port: 445, using: .tcp)
+        let finish: @Sendable (Bool) -> Void = { ok in once.run { conn.cancel(); cont.resume(returning: ok) } }
+        conn.stateUpdateHandler = { st in
+            switch st {
+            case .ready: finish(true)
+            case .failed, .cancelled: finish(false)
+            default: break
+            }
+        }
+        conn.start(queue: .global())
+        DispatchQueue.global().asyncAfter(deadline: .now() + timeout) { finish(false) }
+    }
+}
+
+/// Adresses IP d'un hôte (pour reconnaître un même serveur monté par son nom ou par son IP).
+func resolveAddresses(_ host: String) -> [String] {
+    var hints = addrinfo(ai_flags: 0, ai_family: AF_UNSPEC, ai_socktype: SOCK_STREAM,
+                         ai_protocol: 0, ai_addrlen: 0, ai_canonname: nil, ai_addr: nil, ai_next: nil)
+    var res: UnsafeMutablePointer<addrinfo>?
+    guard getaddrinfo(host, nil, &hints, &res) == 0, let first = res else { return [] }
+    defer { freeaddrinfo(first) }
+    var out: [String] = []
+    var p: UnsafeMutablePointer<addrinfo>? = first
+    while let ai = p {
+        var buf = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+        if getnameinfo(ai.pointee.ai_addr, ai.pointee.ai_addrlen, &buf, socklen_t(buf.count),
+                       nil, 0, NI_NUMERICHOST) == 0 {
+            var s = String(cString: buf)
+            if let pct = s.firstIndex(of: "%") { s = String(s[..<pct]) }   // fe80::1%en0 → fe80::1
+            out.append(s.lowercased())
+        }
+        p = ai.pointee.ai_next
+    }
+    return Array(Set(out))
+}
+
+// MARK: - smbutil
+
+enum ListResult: Sendable { case ok([String]), failed(ListFailure) }
+
+/// Liste les partages d'un serveur avec smbutil (utilise le trousseau, ne demande jamais de mot de passe).
+func listShares(host: String, user: String?) -> ListResult {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/usr/bin/smbutil")
+    p.arguments = ["view", "-N", smbutilTarget(host: host, user: user)]
+    let pipe = Pipe()
+    p.standardOutput = pipe
+    p.standardError = pipe
+    do { try p.run() } catch { return .failed(.other(error.localizedDescription)) }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 15) { if p.isRunning { p.terminate() } }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    p.waitUntilExit()
+    let out = String(decoding: data, as: UTF8.self)
+    if p.terminationReason == .uncaughtSignal { return .failed(.unreachable) }
+    if p.terminationStatus != 0 { return .failed(classifySmbutilFailure(out)) }
+    return .ok(parseShareList(out))
+}
+
+// MARK: - Montage
+
+/// Monte smb://utilisateur@hôte/partage avec NetFS (le moteur du Finder). Retourne 0 si OK.
+/// - Montage « souple » : si le serveur disparaît, les accès échouent au lieu de figer le Finder.
+/// - Sans fenêtre (reconnexion automatique), on abandonne après `timeout` secondes.
+func mountShare(host: String, user: String?, share: String, interactive: Bool, hidden: Bool,
+                timeout: Double = 45) async -> Int32 {
+    guard let url = makeShareURL(host: host, user: user, share: share) else { return EINVAL }
+
+    let openOpts = NSMutableDictionary()
+    openOpts["UIOption"] = interactive ? "AllowUI" : "NoUI"          // kNAUIOptionKey
+    let mountOpts = NSMutableDictionary()
+    mountOpts["SoftMount"] = true                                     // kNetFSSoftMountKey
+    if hidden { mountOpts["MountFlags"] = NSNumber(value: MNT_DONTBROWSE) } // kNetFSMountFlagsKey
+
+    return await withCheckedContinuation { cont in
+        let once = Once()
+        var req: AsyncRequestID?
+        let rc = NetFSMountURLAsync(url as CFURL, nil, nil, nil, openOpts, mountOpts, &req, DispatchQueue.global()) { status, _, _ in
+            once.run { cont.resume(returning: status) }
+        }
+        if rc != 0 {
+            once.run { cont.resume(returning: rc) }
+        } else if !interactive, let r = req {
+            nonisolated(unsafe) let rid = r
+            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+                once.run {
+                    NetFSMountURLCancel(rid)
+                    cont.resume(returning: ETIMEDOUT)
+                }
+            }
+        }
+    }
+}
+
+/// Démonte de force un partage dont le serveur ne répond plus (évite un Finder figé).
+func forceUnmount(_ path: String) -> Bool {
+    unmount(path, MNT_FORCE) == 0
+}
+
+func describeMountError(_ code: Int32) -> String {
+    switch code {
+    case -128: return String(localized: "Connexion annulée.")
+    case ENOENT: return String(localized: "Ce partage n'existe pas (ou plus) sur le serveur.")
+    case EACCES, EAUTH, EPERM: return String(localized: "Identifiant ou mot de passe refusé.")
+    case EHOSTDOWN, EHOSTUNREACH, ENETUNREACH: return String(localized: "Serveur injoignable.")
+    case ETIMEDOUT: return String(localized: "Le serveur ne répond pas (délai dépassé).")
+    default: return String(localized: "Échec de la connexion (code \(Int(code))).")
+    }
+}
+
+// MARK: - Notifications
+
+enum Notifier {
+    static func requestAuthorization() {
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { ok, err in
+            if let err { log.error("Notifications : \(err.localizedDescription, privacy: .public)") }
+            else if !ok { log.notice("Notifications refusées par l'utilisateur") }
+        }
+    }
+
+    static func post(_ title: String, _ body: String) {
+        let c = UNMutableNotificationContent()
+        c.title = title
+        c.body = body
+        UNUserNotificationCenter.current().add(
+            UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+    }
+}
+
+// MARK: - Journal
+
+/// Exporte le journal de Rebranché (session en cours) dans un fichier texte choisi par l'utilisateur.
+@MainActor
+func exportLog() {
+    var lines: [String] = []
+    if let store = try? OSLogStore(scope: .currentProcessIdentifier),
+       let entries = try? store.getEntries(matching: NSPredicate(format: "subsystem == %@", "io.github.djmapmusic.rebranche")) {
+        let df = ISO8601DateFormatter()
+        for case let e as OSLogEntryLog in entries {
+            lines.append("\(df.string(from: e.date))  \(e.composedMessage)")
+        }
+    }
+    if lines.isEmpty { lines = [String(localized: "Aucune entrée dans le journal pour cette session.")] }
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "Rebranche-journal.txt"
+    panel.allowedContentTypes = [.plainText]
+    NSApp.activate(ignoringOtherApps: true)
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    NSWorkspace.shared.activateFileViewerSelecting([url])
+}
+
+// MARK: - Découverte Bonjour (NWBrowser + résolution DNS-SD)
+
+/// Trouve les serveurs SMB annoncés sur le réseau local et donne leur vrai nom d'hôte
+/// (le nom Bonjour d'un NAS n'est pas toujours son nom d'hôte).
+@MainActor
+final class Discovery {
+    var onFound: ((_ name: String, _ host: String) -> Void)?
+    private var browser: NWBrowser?
+    private var resolvers: [String: BonjourResolver] = [:]
+
+    func start() {
+        let b = NWBrowser(for: .bonjour(type: "_smb._tcp", domain: "local."), using: .tcp)
+        b.browseResultsChangedHandler = { [weak self] _, changes in
+            for change in changes {
+                guard case let .added(result) = change,
+                      case let .service(name, type, domain, _) = result.endpoint else { continue }
+                Task { @MainActor in self?.resolve(name: name, type: type, domain: domain) }
+            }
+        }
+        b.stateUpdateHandler = { state in
+            if case let .failed(err) = state { log.error("Découverte Bonjour : \(err.localizedDescription, privacy: .public)") }
+        }
+        b.start(queue: .main)
+        browser = b
+    }
+
+    func restart() {
+        browser?.cancel()
+        browser = nil
+        resolvers.removeAll()
+        start()
+    }
+
+    private func resolve(name: String, type: String, domain: String) {
+        guard resolvers[name] == nil else { return }
+        let r = BonjourResolver(name: name, type: type, domain: domain) { [weak self] host in
+            guard let self else { return }
+            self.resolvers[name] = nil
+            if let host {
+                log.info("Serveur trouvé : \(name, privacy: .public) → \(host, privacy: .public)")
+                self.onFound?(name, host)
+            }
+        }
+        resolvers[name] = r
+        r.start()
+    }
+}
+
+@MainActor
+private final class BonjourResolver {
+    private let name: String, type: String, domain: String
+    private let completion: (String?) -> Void
+    private var ref: DNSServiceRef?
+    private var finished = false
+
+    init(name: String, type: String, domain: String, completion: @escaping (String?) -> Void) {
+        self.name = name; self.type = type; self.domain = domain; self.completion = completion
+    }
+
+    func start() {
+        let ctx = Unmanaged.passUnretained(self).toOpaque()
+        let err = DNSServiceResolve(&ref, 0, 0, name, type, domain, { _, _, _, errorCode, _, hosttarget, _, _, _, context in
+            guard let context else { return }
+            let host: String? = (errorCode == kDNSServiceErr_NoError && hosttarget != nil)
+                ? String(cString: hosttarget!) : nil
+            let me = Unmanaged<BonjourResolver>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { me.finish(host) }
+        }, ctx)
+        guard err == kDNSServiceErr_NoError, let r = ref else { finish(nil); return }
+        DNSServiceSetDispatchQueue(r, .main)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+            MainActor.assumeIsolated { self?.finish(nil) }
+        }
+    }
+
+    private func finish(_ host: String?) {
+        guard !finished else { return }
+        finished = true
+        if let r = ref { DNSServiceRefDeallocate(r); ref = nil }
+        completion(host.map(cleanHost))
+    }
+}

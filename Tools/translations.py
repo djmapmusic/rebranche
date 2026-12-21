@@ -1,0 +1,150 @@
+# Traductions de Rebranché. Clé = texte français (langue de développement).
+# Lancer : python3 Tools/translations.py  → écrit Resources/{en,es}.lproj/Localizable.strings
+# %@ = texte, %lld = nombre entier.
+
+T = {
+# Nom et À propos
+"Rebranché": ("Rebranche", "Rebranché"),
+"Se prononce « ruh-bran-SHAY »": ("Pronounced “ruh-bran-SHAY”", "Se pronuncia «ruh-bran-SHAY»"),
+"Reconnecte automatiquement tes partages réseau sur Mac": ("Auto-reconnect your network shares on Mac", "Reconecta automáticamente tus carpetas de red en Mac"),
+"Version %@ (%@)": ("Version %@ (%@)", "Versión %@ (%@)"),
+"Par djmapmusic": ("By djmapmusic", "Por djmapmusic"),
+"Un projet MAP2.NET, fait au Saguenay": ("A MAP2.NET project, made in Saguenay, Quebec", "Un proyecto de MAP2.NET, hecho en Saguenay (Quebec)"),
+"Signaler un problème": ("Report an issue", "Informar de un problema"),
+"Logiciel libre — licence MIT": ("Open source — MIT License", "Software libre — licencia MIT"),
+"À propos de Rebranché": ("About Rebranche", "Acerca de Rebranché"),
+"Réglages de Rebranché": ("Rebranche Settings", "Ajustes de Rebranché"),
+"Quitter Rebranché": ("Quit Rebranche", "Salir de Rebranché"),
+"Rebranché — partage en attente de reconnexion": ("Rebranche — a share is waiting to reconnect", "Rebranché — una carpeta espera reconectarse"),
+
+# Panneau
+"Actualiser": ("Refresh", "Actualizar"),
+"Réglages…": ("Settings…", "Ajustes…"),
+"Réglages": ("Settings", "Ajustes"),
+"Connectés": ("Connected", "Conectadas"),
+"Ouvrir dans le Finder": ("Open in Finder", "Abrir en el Finder"),
+"Déconnecter %@": ("Disconnect %@", "Desconectar %@"),
+"Déconnecter": ("Disconnect", "Desconectar"),
+"Serveurs": ("Servers", "Servidores"),
+"Recherche de serveurs sur le réseau…": ("Looking for servers on the network…", "Buscando servidores en la red…"),
+"Connecter la sélection (%lld)": ("Connect selected (%lld)", "Conectar selección (%lld)"),
+"Ajouter un serveur (nom ou adresse IP)": ("Add a server (name or IP address)", "Añadir un servidor (nombre o dirección IP)"),
+"Ajouter": ("Add", "Añadir"),
+"Fermer le message": ("Close message", "Cerrar mensaje"),
+"Tout déconnecter": ("Disconnect all", "Desconectar todo"),
+"Actualiser la liste": ("Refresh list", "Actualizar lista"),
+"S'identifier dans le Finder…": ("Sign in with Finder…", "Iniciar sesión en el Finder…"),
+"Retirer ce serveur": ("Remove this server", "Quitar este servidor"),
+"Options de %@": ("Options for %@", "Opciones de %@"),
+"Identification requise": ("Sign-in required", "Se requiere iniciar sesión"),
+"S'identifier…": ("Sign in…", "Iniciar sesión…"),
+"Serveur injoignable pour l'instant": ("Server unreachable for now", "Servidor inaccesible por ahora"),
+"Aucun partage visible": ("No visible shares", "No hay carpetas visibles"),
+"Se reconnectera automatiquement dès que le serveur répond": ("Will reconnect automatically as soon as the server responds", "Se reconectará automáticamente en cuanto el servidor responda"),
+"Ne plus reconnecter %@": ("Stop reconnecting %@", "Dejar de reconectar %@"),
+"Ne plus reconnecter automatiquement": ("Stop reconnecting automatically", "Dejar de reconectar automáticamente"),
+
+# Réglages — Général
+"Général": ("General", "General"),
+"Langue": ("Language", "Idioma"),
+"Automatique (langue du Mac)": ("Automatic (Mac language)", "Automático (idioma del Mac)"),
+"Rebranché doit redémarrer pour changer de langue.": ("Rebranche needs to restart to change language.", "Rebranché debe reiniciarse para cambiar de idioma."),
+"Relancer maintenant": ("Relaunch now", "Reiniciar ahora"),
+"Ouvrir à l'ouverture de session": ("Open at login", "Abrir al iniciar sesión"),
+"Masquer les partages du bureau et du Finder": ("Hide shares from the Desktop and Finder", "Ocultar las carpetas del escritorio y del Finder"),
+"Les partages masqués restent accessibles depuis Rebranché.": ("Hidden shares stay available from Rebranche.", "Las carpetas ocultas siguen disponibles desde Rebranché."),
+
+# Réglages — Reconnexion
+"Reconnexion": ("Reconnection", "Reconexión"),
+"Reconnecter automatiquement": ("Reconnect automatically", "Reconectar automáticamente"),
+"Seulement les partages que tu as connectés avec Rebranché. Un partage déconnecté avec ⏏ ne revient pas tout seul.":
+    ("Only shares you connected with Rebranche. A share you disconnect with ⏏ won't come back on its own.",
+     "Solo las carpetas que conectaste con Rebranché. Una carpeta desconectada con ⏏ no vuelve sola."),
+"Vérifier": ("Check", "Comprobar"),
+"Chaque minute": ("Every minute", "Cada minuto"),
+"Toutes les 5 minutes": ("Every 5 minutes", "Cada 5 minutos"),
+"Toutes les 15 minutes": ("Every 15 minutes", "Cada 15 minutos"),
+"Rebranché vérifie aussi au réveil du Mac et quand le réseau change.": ("Rebranche also checks when your Mac wakes up and when the network changes.", "Rebranché también comprueba al despertar el Mac y cuando cambia la red."),
+"Serveur qui ne répond plus": ("Server stops responding", "Servidor que no responde"),
+"Démonter après 2 vérifications": ("Unmount after 2 checks", "Desmontar tras 2 comprobaciones"),
+"Démonter après 5 vérifications": ("Unmount after 5 checks", "Desmontar tras 5 comprobaciones"),
+"Ne jamais démonter": ("Never unmount", "No desmontar nunca"),
+"Démonter un serveur muet évite que le Finder se fige. Le partage revient dès que le serveur répond.":
+    ("Unmounting a silent server keeps Finder from freezing. The share comes back as soon as the server responds.",
+     "Desmontar un servidor que no responde evita que el Finder se congele. La carpeta vuelve en cuanto el servidor responda."),
+
+# Réglages — Notifications
+"Notifications": ("Notifications", "Notificaciones"),
+"M'avertir quand un partage se déconnecte": ("Notify me when a share disconnects", "Avisarme cuando una carpeta se desconecte"),
+"M'avertir quand un partage se reconnecte": ("Notify me when a share reconnects", "Avisarme cuando una carpeta se reconecte"),
+"macOS te demandera d'autoriser les notifications la première fois.": ("macOS will ask you to allow notifications the first time.", "macOS te pedirá permitir las notificaciones la primera vez."),
+"Ouvrir les réglages de notifications de macOS": ("Open macOS notification settings", "Abrir los ajustes de notificaciones de macOS"),
+"Partage déconnecté": ("Share disconnected", "Carpeta desconectada"),
+"« %@ » sur %@ n'est plus connecté. Rebranché le reconnectera dès que possible.":
+    ("“%@” on %@ is no longer connected. Rebranche will reconnect it as soon as possible.",
+     "«%@» en %@ ya no está conectada. Rebranché la reconectará en cuanto sea posible."),
+"Partage reconnecté": ("Share reconnected", "Carpeta reconectada"),
+"« %@ » sur %@ est de nouveau connecté.": ("“%@” on %@ is connected again.", "«%@» en %@ vuelve a estar conectada."),
+
+# Réglages — Avancé
+"Avancé": ("Advanced", "Avanzado"),
+"Exporter le journal…": ("Export log…", "Exportar registro…"),
+"Utile pour signaler un problème. Le journal contient les noms de tes serveurs et de tes partages, mais aucun mot de passe.":
+    ("Useful when reporting an issue. The log contains the names of your servers and shares, but no passwords.",
+     "Útil para informar de un problema. El registro contiene los nombres de tus servidores y carpetas, pero ninguna contraseña."),
+"Aucune entrée dans le journal pour cette session.": ("No log entries for this session.", "No hay entradas en el registro para esta sesión."),
+"Oublier tous les serveurs…": ("Forget all servers…", "Olvidar todos los servidores…"),
+"Vide la liste des serveurs et des partages enregistrés. Ne déconnecte rien et ne touche pas au trousseau.":
+    ("Clears the list of saved servers and shares. Doesn't disconnect anything or touch your Keychain.",
+     "Vacía la lista de servidores y carpetas guardados. No desconecta nada ni toca el llavero."),
+"Oublier tous les serveurs ?": ("Forget all servers?", "¿Olvidar todos los servidores?"),
+"Oublier": ("Forget", "Olvidar"),
+"Annuler": ("Cancel", "Cancelar"),
+"Les serveurs annoncés sur le réseau réapparaîtront tout seuls. Les serveurs ajoutés à la main devront être ajoutés de nouveau.":
+    ("Servers announced on the network will reappear on their own. Servers you added by hand will need to be added again.",
+     "Los servidores anunciados en la red volverán a aparecer solos. Los que añadiste a mano tendrás que añadirlos de nuevo."),
+
+# Messages
+"Identifie-toi dans la fenêtre du Finder (coche « Mémoriser dans le trousseau »), puis clique sur ↻.":
+    ("Sign in in the Finder window (check “Remember this password in my keychain”), then click ↻.",
+     "Inicia sesión en la ventana del Finder (marca «Recordar esta contraseña en mi llavero») y luego haz clic en ↻."),
+"%@ : %@": ("%@: %@", "%@: %@"),
+"Impossible de déconnecter « %@ » : un fichier est peut-être ouvert. (%@)":
+    ("Couldn't disconnect “%@”. A file may be open. (%@)", "No se pudo desconectar «%@». Puede que haya un archivo abierto. (%@)"),
+"Les partages seront masqués aux prochaines connexions (déconnecte puis reconnecte pour l'appliquer maintenant).":
+    ("Shares will be hidden from the next connection on (disconnect and reconnect to apply it now).",
+     "Las carpetas se ocultarán a partir de la próxima conexión (desconecta y vuelve a conectar para aplicarlo ahora)."),
+"Les partages seront visibles aux prochaines connexions.": ("Shares will be visible from the next connection on.", "Las carpetas serán visibles a partir de la próxima conexión."),
+"Ouverture automatique : %@": ("Open at login: %@", "Abrir al iniciar sesión: %@"),
+"Connexion annulée.": ("Connection canceled.", "Conexión cancelada."),
+"Ce partage n'existe pas (ou plus) sur le serveur.": ("This share doesn't exist on the server (anymore).", "Esta carpeta no existe (o ya no existe) en el servidor."),
+"Identifiant ou mot de passe refusé.": ("Username or password rejected.", "Usuario o contraseña rechazados."),
+"Serveur injoignable.": ("Server unreachable.", "Servidor inaccesible."),
+"Le serveur ne répond pas (délai dépassé).": ("The server isn't responding (timed out).", "El servidor no responde (tiempo agotado)."),
+"Échec de la connexion (code %lld).": ("Connection failed (code %lld).", "Error de conexión (código %lld)."),
+}
+
+INFO = {
+    "en": {"CFBundleName": "Rebranche", "CFBundleDisplayName": "Rebranche",
+           "NSLocalNetworkUsageDescription": "Rebranche looks for file servers (NAS) on your local network so it can connect to them."},
+    "es": {"CFBundleName": "Rebranché", "CFBundleDisplayName": "Rebranché",
+           "NSLocalNetworkUsageDescription": "Rebranché busca servidores de archivos (NAS) en tu red local para conectarse a ellos."},
+}
+
+def esc(s):
+    return s.replace("\\", "\\\\").replace('"', '\\"')
+
+if __name__ == "__main__":
+    import os
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "Resources")
+    for i, lang in enumerate(["en", "es"]):
+        d = os.path.join(root, f"{lang}.lproj")
+        os.makedirs(d, exist_ok=True)
+        with open(os.path.join(d, "Localizable.strings"), "w", encoding="utf-8") as f:
+            f.write("/* Rebranché — généré par Tools/translations.py, ne pas modifier à la main. */\n\n")
+            for k, v in T.items():
+                f.write(f'"{esc(k)}" = "{esc(v[i])}";\n')
+        with open(os.path.join(d, "InfoPlist.strings"), "w", encoding="utf-8") as f:
+            for k, v in INFO[lang].items():
+                f.write(f'{k} = "{esc(v)}";\n')
+    print(f"{len(T)} textes × 2 langues écrits.")

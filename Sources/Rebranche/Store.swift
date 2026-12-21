@@ -1,0 +1,437 @@
+// Rebranché — état de l'app : serveurs, partages, montages, reconnexion automatique.
+
+import Foundation
+import AppKit
+import Network
+import ServiceManagement
+import RebrancheCore
+
+enum ListState: Equatable {
+    case idle, loading, ok, needsLogin, unreachable
+    case error(String)
+}
+
+@MainActor
+final class Store: ObservableObject {
+    @Published var servers: [Server] = []
+    @Published var shares: [String: [String]] = [:]          // par Server.id
+    @Published var listState: [String: ListState] = [:]
+    @Published var collapsed: Set<String> = []
+    @Published var mounted: [MountedShare] = []
+    @Published var selected: Set<String> = []                 // clés de partage
+    @Published var busy: Set<String> = []
+    @Published var wanted: Set<Wanted> = []
+    @Published var message: String?
+    @Published var hideFromDesktop: Bool { didSet { defaults.set(hideFromDesktop, forKey: "hide"); hideChanged() } }
+    @Published var autoReconnect: Bool { didSet { defaults.set(autoReconnect, forKey: "auto"); if autoReconnect { reconnectSoon(1) } } }
+    /// Intervalle de vérification, en minutes (1, 5 ou 15).
+    @Published var checkInterval: Int { didSet { defaults.set(checkInterval, forKey: "interval"); scheduleCheckTimer() } }
+    /// Nombre de vérifications sans réponse avant de démonter un serveur muet (0 = jamais).
+    @Published var staleChecks: Int { didSet { defaults.set(staleChecks, forKey: "staleChecks") } }
+    @Published var notifyDisconnect: Bool { didSet { defaults.set(notifyDisconnect, forKey: "notifyOff"); if notifyDisconnect { Notifier.requestAuthorization() } } }
+    @Published var notifyReconnect: Bool { didSet { defaults.set(notifyReconnect, forKey: "notifyOn"); if notifyReconnect { Notifier.requestAuthorization() } } }
+
+    /// Partages gérés par Rebranché qui ne sont pas connectés en ce moment.
+    var pendingCount: Int {
+        wanted.filter { w in
+            guard let s = servers.first(where: { $0.id == w.server }) else { return false }
+            return mountedShare(s, w.share) == nil
+        }.count
+    }
+
+    /// Autres noms d'un même serveur (adresses IP, nom Bonjour…), pour ne pas monter deux fois le même partage.
+    private var aliases: [String: Set<String>] = [:]
+    /// Nombre de vérifications consécutives où un serveur avec des partages montés ne répondait plus.
+    private var silentCount: [String: Int] = [:]
+
+    private let defaults = UserDefaults.standard
+    private let discovery = Discovery()
+    private let pathMonitor = NWPathMonitor()
+    private var timers: [Timer] = []
+    private var checkTimer: Timer?
+    private var pendingReconnect: DispatchWorkItem?
+
+    init() {
+        Store.migrateFromMesPartages(defaults)
+        hideFromDesktop = defaults.object(forKey: "hide") as? Bool ?? true
+        autoReconnect = defaults.object(forKey: "auto") as? Bool ?? true
+        checkInterval = defaults.object(forKey: "interval") as? Int ?? 1
+        staleChecks = defaults.object(forKey: "staleChecks") as? Int ?? 2
+        notifyDisconnect = defaults.bool(forKey: "notifyOff")
+        notifyReconnect = defaults.bool(forKey: "notifyOn")
+        if let d = defaults.data(forKey: "servers"), let s = try? JSONDecoder().decode([Server].self, from: d) { servers = s }
+        if let d = defaults.data(forKey: "wanted"), let w = try? JSONDecoder().decode(Set<Wanted>.self, from: d) { wanted = w }
+        if let d = defaults.data(forKey: "shares"), let s = try? JSONDecoder().decode([String: [String]].self, from: d) { shares = s }
+        if let c = defaults.array(forKey: "collapsed") as? [String] { collapsed = Set(c) }
+
+        refreshMounted()
+
+        discovery.onFound = { [weak self] name, host in self?.found(name: name, host: host) }
+        discovery.start()
+        for s in servers { refreshShares(s) }
+
+        // Selon l'intervalle choisi : reconnexion + détection des montages gelés. Toutes les 10 s : état des montages.
+        scheduleCheckTimer()
+        timers.append(Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.refreshMounted() }
+        })
+
+        let ws = NSWorkspace.shared.notificationCenter
+        ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                log.info("Réveil de la veille")
+                self?.discovery.restart()
+                self?.reconnectSoon(8)
+            }
+        }
+        for n in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
+            ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.refreshMounted() }
+            }
+        }
+        // Changement de réseau (Wi-Fi, câble, VPN…)
+        pathMonitor.pathUpdateHandler = { [weak self] path in
+            guard path.status == .satisfied else { return }
+            Task { @MainActor in self?.reconnectSoon(4) }
+        }
+        pathMonitor.start(queue: .global())
+
+        reconnectSoon(3)
+    }
+
+    private func scheduleCheckTimer() {
+        checkTimer?.invalidate()
+        checkTimer = Timer.scheduledTimer(withTimeInterval: Double(max(1, checkInterval)) * 60, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.reconnectTick() }
+        }
+    }
+
+    // MARK: Persistance
+
+    /// L'app s'appelait « Mes Partages » : on reprend ses réglages une seule fois.
+    private static func migrateFromMesPartages(_ d: UserDefaults) {
+        guard !d.bool(forKey: "migratedFromMesPartages") else { return }
+        d.set(true, forKey: "migratedFromMesPartages")
+        guard d.object(forKey: "servers") == nil,
+              let old = UserDefaults(suiteName: "com.perso.mespartages") else { return }
+        for k in ["hide", "auto", "servers", "wanted", "shares", "collapsed"] {
+            if let v = old.object(forKey: k) { d.set(v, forKey: k) }
+        }
+    }
+
+    private func save() {
+        defaults.set(try? JSONEncoder().encode(servers), forKey: "servers")
+        defaults.set(try? JSONEncoder().encode(wanted), forKey: "wanted")
+        defaults.set(try? JSONEncoder().encode(shares), forKey: "shares")
+        defaults.set(Array(collapsed), forKey: "collapsed")
+    }
+
+    // MARK: Serveurs
+
+    private func found(name: String, host: String) {
+        let h = cleanHost(host)
+        // Déjà connu sous ce nom d'hôte, sous son nom Bonjour ou sous une de ses adresses ?
+        if let i = servers.firstIndex(where: { $0.id == normHost(h) || $0.id == normHost(name) || matches($0, host: h) }) {
+            addAliases(servers[i], [normHost(h), normHost(name)])
+            if !servers[i].manual && servers[i].name != name { servers[i].name = name; save() }
+            let st = listState[servers[i].id]
+            if st == nil || st == .unreachable { refreshShares(servers[i]) }
+            return
+        }
+        let s = Server(name: name, host: h, manual: false)
+        servers.append(s)
+        addAliases(s, [normHost(name)])
+        sortServers(); save()
+        refreshShares(s)
+    }
+
+    private func sortServers() {
+        servers.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+
+    func addServer(_ raw: String) {
+        let h = cleanHost(raw)
+        guard !h.isEmpty else { return }
+        if let s = servers.first(where: { $0.id == normHost(h) || matches($0, host: h) }) { refreshShares(s); return }
+        let s = Server(name: h, host: h, manual: true)
+        servers.append(s)
+        sortServers(); save()
+        refreshShares(s)
+    }
+
+    func removeServer(_ s: Server) {
+        servers.removeAll { $0.id == s.id }
+        wanted = wanted.filter { $0.server != s.id }
+        shares[s.id] = nil
+        listState[s.id] = nil
+        aliases[s.id] = nil
+        save()
+    }
+
+    func toggleCollapsed(_ s: Server) {
+        if collapsed.contains(s.id) { collapsed.remove(s.id) } else { collapsed.insert(s.id) }
+        save()
+    }
+
+    func refreshAll() {
+        message = nil
+        discovery.restart()
+        for s in servers { refreshShares(s) }
+        refreshMounted()
+        reconnectSoon(1)
+    }
+
+    func refreshShares(_ s: Server) {
+        if listState[s.id] == .loading { return }
+        listState[s.id] = .loading
+        let host = s.host
+        let user = keychainAccount(for: s)
+        Task.detached {
+            let ips = resolveAddresses(host)
+            var r = listShares(host: host, user: user)
+            if case .failed(.needsLogin) = r, user != nil { r = listShares(host: host, user: nil) } // essai invité
+            let result = r
+            await MainActor.run {
+                self.addAliases(s, ips)
+                switch result {
+                case .ok(let names):
+                    self.shares[s.id] = names
+                    self.listState[s.id] = .ok
+                    self.save()
+                case .failed(.needsLogin): self.listState[s.id] = .needsLogin
+                case .failed(.unreachable): self.listState[s.id] = .unreachable
+                case .failed(.other(let m)):
+                    log.error("Liste des partages de \(s.name, privacy: .public) : \(m, privacy: .public)")
+                    self.listState[s.id] = .error(m)
+                }
+            }
+        }
+    }
+
+    /// Ouvre le serveur dans le Finder : macOS affiche sa fenêtre d'identification
+    /// (cocher « Mémoriser ce mot de passe dans mon trousseau »). Ensuite on réessaie.
+    func login(_ s: Server) {
+        if let url = URL(string: "smb://" + urlHost(s.host)) { NSWorkspace.shared.open(url) }
+        message = String(localized: "Identifie-toi dans la fenêtre du Finder (coche « Mémoriser dans le trousseau »), puis clique sur ↻.")
+    }
+
+    // MARK: Alias (même serveur sous plusieurs noms)
+
+    private func addAliases(_ s: Server, _ names: [String]) {
+        var set = aliases[s.id] ?? [s.id]
+        for n in names where !n.isEmpty { set.insert(normHost(n)) }
+        aliases[s.id] = set
+    }
+
+    private func matches(_ s: Server, host: String) -> Bool {
+        (aliases[s.id] ?? [s.id]).contains(normHost(host))
+    }
+
+    /// Le serveur connu qui correspond à ce montage, s'il y en a un.
+    func server(for m: MountedShare) -> Server? {
+        servers.first { matches($0, host: m.host) }
+    }
+
+    // MARK: Montages
+
+    func refreshMounted() {
+        let m = currentSMBMounts()
+        guard m != mounted else { return }
+        // Un partage géré par Rebranché vient de disparaître sans qu'on l'ait demandé ?
+        if notifyDisconnect {
+            let still = Set(m.map(\.path))
+            for old in mounted where !still.contains(old.path) {
+                if let s = server(for: old), isWanted(s, old.share) {
+                    Notifier.post(String(localized: "Partage déconnecté"),
+                                  String(localized: "« \(old.share) » sur \(s.name) n'est plus connecté. Rebranché le reconnectera dès que possible."))
+                }
+            }
+        }
+        mounted = m
+    }
+
+    func key(_ server: Server, _ share: String) -> String { shareKey(server.id, share) }
+
+    func mountedShare(_ server: Server, _ share: String) -> MountedShare? {
+        mounted.first { $0.share.lowercased() == share.lowercased() && matches(server, host: $0.host) }
+    }
+
+    func isWanted(_ server: Server, _ share: String) -> Bool {
+        wanted.contains { $0.key == key(server, share) }
+    }
+
+    func toggleSelected(_ server: Server, _ share: String) {
+        let k = key(server, share)
+        if selected.contains(k) { selected.remove(k) } else { selected.insert(k) }
+    }
+
+    func connectSelected() {
+        message = nil
+        var jobs: [(Server, String)] = []
+        for s in servers {
+            for name in shares[s.id] ?? [] where selected.contains(key(s, name)) && mountedShare(s, name) == nil {
+                jobs.append((s, name))
+            }
+        }
+        selected.removeAll()
+        Task {
+            // Une à la fois : une seule fenêtre de mot de passe à la fois si nécessaire.
+            for (s, name) in jobs { await connect(s, name, interactive: true) }
+        }
+    }
+
+    func connect(_ s: Server, _ share: String, interactive: Bool) async {
+        let k = key(s, share)
+        guard !busy.contains(k) else { return }
+        busy.insert(k)
+        defer { busy.remove(k) }
+        refreshMounted()
+        if mountedShare(s, share) != nil {          // déjà monté (peut-être par le Finder, sous un autre nom)
+            wanted.insert(Wanted(server: s.id, share: share)); save()
+            return
+        }
+        let user = keychainAccount(for: s)
+        log.info("Connexion \(interactive ? "manuelle" : "automatique", privacy: .public) : \(share, privacy: .public) sur \(s.name, privacy: .public)")
+        let rc = await mountShare(host: s.host, user: user, share: share, interactive: interactive, hidden: hideFromDesktop)
+        refreshMounted()
+        if rc == 0 || rc == EEXIST || mountedShare(s, share) != nil {
+            log.info("Connecté : \(share, privacy: .public)")
+            wanted.insert(Wanted(server: s.id, share: share))
+            save()
+            if !interactive && notifyReconnect {
+                Notifier.post(String(localized: "Partage reconnecté"),
+                              String(localized: "« \(share) » sur \(s.name) est de nouveau connecté."))
+            }
+        } else {
+            log.error("Échec \(share, privacy: .public) : code \(rc)")
+            if interactive { message = String(localized: "\(share) : \(describeMountError(rc))") }
+        }
+    }
+
+    func open(_ m: MountedShare) {
+        NSWorkspace.shared.open(URL(fileURLWithPath: m.path))
+    }
+
+    /// Déconnexion volontaire : on retire aussi le partage de la reconnexion automatique.
+    func disconnect(_ m: MountedShare) {
+        if let s = server(for: m) {
+            let k = key(s, m.share)
+            wanted = wanted.filter { $0.key != k }
+            save()
+        }
+        let path = m.path
+        Task.detached {
+            var err: String?
+            do { try NSWorkspace.shared.unmountAndEjectDevice(at: URL(fileURLWithPath: path)) }
+            catch { err = error.localizedDescription }
+            let errMsg = err
+            await MainActor.run {
+                self.refreshMounted()
+                if let e = errMsg {
+                    log.error("Déconnexion impossible de \(m.share, privacy: .public) : \(e, privacy: .public)")
+                    self.message = String(localized: "Impossible de déconnecter « \(m.share) » : un fichier est peut-être ouvert. (\(e))")
+                }
+            }
+        }
+    }
+
+    func forget(_ s: Server, _ share: String) {
+        wanted = wanted.filter { $0.key != key(s, share) }
+        save()
+    }
+
+    func disconnectAll() {
+        for m in mounted { disconnect(m) }
+    }
+
+    // MARK: Reconnexion automatique
+
+    func reconnectSoon(_ seconds: Double) {
+        pendingReconnect?.cancel()
+        let w = DispatchWorkItem { [weak self] in Task { @MainActor in self?.reconnectTick() } }
+        pendingReconnect = w
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: w)
+    }
+
+    func reconnectTick() {
+        refreshMounted()
+        checkStaleMounts()
+        guard autoReconnect else { return }
+        for w in wanted where !busy.contains(w.key) {
+            guard let s = servers.first(where: { $0.id == w.server }), mountedShare(s, w.share) == nil else { continue }
+            busy.insert(w.key)                       // réservé tout de suite : pas de double tentative
+            Task {
+                let ok = await isReachable(s.host)
+                busy.remove(w.key)
+                if ok { await connect(s, w.share, interactive: false) }
+            }
+        }
+    }
+
+    /// Un partage monté dont le serveur ne répond plus depuis 2 vérifications (≈ 2 min) est démonté de force,
+    /// pour que le Finder ne fige pas. Il sera remonté tout seul quand le serveur reviendra.
+    /// On ne touche qu'aux partages que Rebranché gère (reconnexion automatique).
+    private func checkStaleMounts() {
+        let ours = mounted.compactMap { m -> (MountedShare, Server)? in
+            guard let s = server(for: m), isWanted(s, m.share) else { return nil }
+            return (m, s)
+        }
+        let byServer = Dictionary(grouping: ours, by: { $0.1.id })
+        for (sid, items) in byServer {
+            guard let s = items.first?.1 else { continue }
+            Task {
+                if await isReachable(s.host, timeout: 4) {
+                    silentCount[sid] = 0
+                    return
+                }
+                guard staleChecks > 0 else { return }
+                let n = (silentCount[sid] ?? 0) + 1
+                silentCount[sid] = n
+                guard n >= staleChecks else { return }
+                silentCount[sid] = 0
+                for (m, _) in items {
+                    let path = m.path
+                    let ok = await Task.detached { forceUnmount(path) }.value
+                    log.notice("Serveur \(s.name, privacy: .public) muet : démontage de \(m.share, privacy: .public) → \(ok ? "OK" : "échec", privacy: .public)")
+                }
+                refreshMounted()
+            }
+        }
+    }
+
+    private func hideChanged() {
+        guard !mounted.isEmpty else { return }
+        message = hideFromDesktop
+            ? String(localized: "Les partages seront masqués aux prochaines connexions (déconnecte puis reconnecte pour l'appliquer maintenant).")
+            : String(localized: "Les partages seront visibles aux prochaines connexions.")
+    }
+
+    // MARK: Ouverture à la connexion
+
+    var launchAtLogin: Bool { SMAppService.mainApp.status == .enabled }
+
+    func setLaunchAtLogin(_ on: Bool) {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            message = String(localized: "Ouverture automatique : \(error.localizedDescription)")
+        }
+        objectWillChange.send()
+    }
+
+    var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
+    }
+
+    var build: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "?"
+    }
+
+    /// Oublie tous les serveurs et partages enregistrés (ne déconnecte rien).
+    func resetAll() {
+        servers = []; wanted = []; shares = [:]; listState = [:]; aliases = [:]; selected = []; collapsed = []
+        save()
+        discovery.restart()
+        log.notice("Réinitialisation : serveurs et partages oubliés")
+    }
+}

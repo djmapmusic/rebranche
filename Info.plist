@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleName</key>
+  <string>Rebranche</string>
+  <key>CFBundleDisplayName</key>
+  <string>Rebranché</string>
+  <key>LSHasLocalizedDisplayName</key>
+  <true/>
+  <key>CFBundleIdentifier</key>
+  <string>io.github.djmapmusic.rebranche</string>
+  <key>CFBundleExecutable</key>
+  <string>Rebranche</string>
+  <key>CFBundlePackageType</key>
+  <string>APPL</string>
+  <key>CFBundleShortVersionString</key>
+  <string>1.2</string>
+  <key>CFBundleVersion</key>
+  <string>3</string>
+  <key>CFBundleIconFile</key>
+  <string>AppIcon</string>
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>fr</string>
+    <string>en</string>
+    <string>es</string>
+  </array>
+  <key>CFBundleDevelopmentRegion</key>
+  <string>fr</string>
+  <key>LSMinimumSystemVersion</key>
+  <string>14.0</string>
+  <key>LSUIElement</key>
+  <true/>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Rebranché cherche tes serveurs de fichiers (NAS) sur ton réseau local pour s'y connecter.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_smb._tcp</string>
+  </array>
+</dict>
+</plist>

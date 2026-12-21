@@ -1,0 +1,9 @@
+.build/
+.swiftpm/
+*.xcodeproj/xcuserdata/
+.DS_Store
+._*
+
+# Notes internes (brief du site, fichiers de travail) : restent sur le disque, pas sur GitHub
+docs/
+dist/

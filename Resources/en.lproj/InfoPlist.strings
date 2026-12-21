@@ -1,0 +1,3 @@
+CFBundleName = "Rebranche";
+CFBundleDisplayName = "Rebranche";
+NSLocalNetworkUsageDescription = "Rebranche looks for file servers (NAS) on your local network so it can connect to them.";

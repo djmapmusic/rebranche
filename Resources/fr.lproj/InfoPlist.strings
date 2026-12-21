@@ -1,0 +1,3 @@
+CFBundleName = "Rebranché";
+CFBundleDisplayName = "Rebranché";
+NSLocalNetworkUsageDescription = "Rebranché cherche tes serveurs de fichiers (NAS) sur ton réseau local pour s'y connecter.";

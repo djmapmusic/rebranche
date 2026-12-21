@@ -1,0 +1,212 @@
+// Rebranché — fenêtres Réglages et À propos.
+
+import SwiftUI
+import AppKit
+
+// MARK: - Langue
+
+enum AppLanguage: String, CaseIterable, Identifiable {
+    case automatic = "", fr, en, es
+    var id: String { rawValue }
+
+    /// Nom de la langue, écrit dans cette langue (sauf « Automatique », traduit).
+    var label: Text {
+        switch self {
+        case .automatic: return Text("Automatique (langue du Mac)")
+        case .fr: return Text(verbatim: "Français")
+        case .en: return Text(verbatim: "English")
+        case .es: return Text(verbatim: "Español")
+        }
+    }
+
+    /// Langue choisie pour Rebranché seulement (sans toucher à celle du Mac).
+    static var current: AppLanguage {
+        let domain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
+        guard let langs = domain["AppleLanguages"] as? [String], let first = langs.first else { return .automatic }
+        return AppLanguage(rawValue: String(first.prefix(2))) ?? .automatic
+    }
+
+    func apply() {
+        if self == .automatic {
+            UserDefaults.standard.removeObject(forKey: "AppleLanguages")
+        } else {
+            UserDefaults.standard.set([rawValue], forKey: "AppleLanguages")
+        }
+    }
+}
+
+/// Relance Rebranché (pour appliquer une nouvelle langue).
+@MainActor
+func relaunchApp() {
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/sh")
+    p.arguments = ["-c", "sleep 1; /usr/bin/open \"$0\"", Bundle.main.bundlePath]
+    try? p.run()
+    NSApp.terminate(nil)
+}
+
+// MARK: - Réglages
+
+struct SettingsView: View {
+    @EnvironmentObject var s: Store
+
+    var body: some View {
+        TabView {
+            GeneralSettings()
+                .tabItem { Label("Général", systemImage: "gearshape") }
+            ReconnectSettings()
+                .tabItem { Label("Reconnexion", systemImage: "arrow.triangle.2.circlepath") }
+            NotificationSettings()
+                .tabItem { Label("Notifications", systemImage: "bell") }
+            AdvancedSettings()
+                .tabItem { Label("Avancé", systemImage: "wrench.and.screwdriver") }
+        }
+        .padding(20)
+        .frame(width: 500)
+    }
+}
+
+private struct GeneralSettings: View {
+    @EnvironmentObject var s: Store
+    @State private var language = AppLanguage.current
+    private let initialLanguage = AppLanguage.current
+
+    var body: some View {
+        Form {
+            Picker("Langue", selection: $language) {
+                ForEach(AppLanguage.allCases) { l in l.label.tag(l) }
+            }
+            .onChange(of: language) { _, new in new.apply() }
+            if language != initialLanguage {
+                HStack {
+                    Text("Rebranché doit redémarrer pour changer de langue.").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Relancer maintenant") { relaunchApp() }
+                }
+            }
+            Toggle("Ouvrir à l'ouverture de session", isOn: Binding(
+                get: { s.launchAtLogin }, set: { s.setLaunchAtLogin($0) }))
+            Toggle("Masquer les partages du bureau et du Finder", isOn: $s.hideFromDesktop)
+            Text("Les partages masqués restent accessibles depuis Rebranché.").font(.caption).foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct ReconnectSettings: View {
+    @EnvironmentObject var s: Store
+
+    var body: some View {
+        Form {
+            Toggle("Reconnecter automatiquement", isOn: $s.autoReconnect)
+            Text("Seulement les partages que tu as connectés avec Rebranché. Un partage déconnecté avec ⏏ ne revient pas tout seul.")
+                .font(.caption).foregroundStyle(.secondary)
+            Picker("Vérifier", selection: $s.checkInterval) {
+                Text("Chaque minute").tag(1)
+                Text("Toutes les 5 minutes").tag(5)
+                Text("Toutes les 15 minutes").tag(15)
+            }
+            .disabled(!s.autoReconnect)
+            Text("Rebranché vérifie aussi au réveil du Mac et quand le réseau change.").font(.caption).foregroundStyle(.secondary)
+            Picker("Serveur qui ne répond plus", selection: $s.staleChecks) {
+                Text("Démonter après 2 vérifications").tag(2)
+                Text("Démonter après 5 vérifications").tag(5)
+                Text("Ne jamais démonter").tag(0)
+            }
+            Text("Démonter un serveur muet évite que le Finder se fige. Le partage revient dès que le serveur répond.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct NotificationSettings: View {
+    @EnvironmentObject var s: Store
+
+    var body: some View {
+        Form {
+            Toggle("M'avertir quand un partage se déconnecte", isOn: $s.notifyDisconnect)
+            Toggle("M'avertir quand un partage se reconnecte", isOn: $s.notifyReconnect)
+            Text("macOS te demandera d'autoriser les notifications la première fois.").font(.caption).foregroundStyle(.secondary)
+            Button("Ouvrir les réglages de notifications de macOS") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+private struct AdvancedSettings: View {
+    @EnvironmentObject var s: Store
+    @State private var confirmReset = false
+
+    var body: some View {
+        Form {
+            Section {
+                Button("Exporter le journal…") { exportLog() }
+                Text("Utile pour signaler un problème. Le journal contient les noms de tes serveurs et de tes partages, mais aucun mot de passe.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Button("Oublier tous les serveurs…", role: .destructive) { confirmReset = true }
+                Text("Vide la liste des serveurs et des partages enregistrés. Ne déconnecte rien et ne touche pas au trousseau.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .confirmationDialog("Oublier tous les serveurs ?", isPresented: $confirmReset) {
+            Button("Oublier", role: .destructive) { s.resetAll() }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text("Les serveurs annoncés sur le réseau réapparaîtront tout seuls. Les serveurs ajoutés à la main devront être ajoutés de nouveau.")
+        }
+    }
+}
+
+// MARK: - À propos
+
+struct AboutView: View {
+    @EnvironmentObject var s: Store
+    private let site = URL(string: "https://www.map2.net/")!
+    private let repo = URL(string: "https://github.com/djmapmusic/rebranche")!
+    private let issues = URL(string: "https://github.com/djmapmusic/rebranche/issues")!
+    private let license = URL(string: "https://github.com/djmapmusic/rebranche/blob/main/LICENSE")!
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 96, height: 96)
+            Text("Rebranché").font(.title).fontWeight(.semibold)
+            Text("Se prononce « ruh-bran-SHAY »").font(.callout).foregroundStyle(.secondary)
+            Text("Reconnecte automatiquement tes partages réseau sur Mac")
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Version \(s.version) (\(s.build))").font(.caption).foregroundStyle(.secondary)
+                .textSelection(.enabled)
+
+            Divider().padding(.vertical, 4)
+
+            Text("Un projet MAP2.NET, fait au Saguenay").multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Par djmapmusic").foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                Link(destination: site) { Label { Text(verbatim: "map2.net") } icon: { Image(systemName: "globe") } }
+                Link(destination: repo) { Label { Text(verbatim: "GitHub") } icon: { Image(systemName: "chevron.left.forwardslash.chevron.right") } }
+            }
+            Button("Signaler un problème") { NSWorkspace.shared.open(issues) }
+                .padding(.top, 2)
+
+            VStack(spacing: 2) {
+                Link(destination: license) { Text("Logiciel libre — licence MIT") }
+                    .font(.caption2)
+                Text(verbatim: "© 2026 djmapmusic").font(.caption2).foregroundStyle(.tertiary)
+            }
+            .padding(.top, 6)
+        }
+        .padding(24)
+        .frame(width: 340)
+    }
+}

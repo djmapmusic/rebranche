@@ -1,0 +1,23 @@
+# Changelog
+
+## 1.2 — 2026-12-21
+
+- New orange icon, orange accents, and an orange dot in the menu bar while a share waits to reconnect.
+- Settings window: language, launch at login, hide shares, check interval (1, 5 or 15 min), what to do with a silent server, notifications, log export, reset.
+- About window: version, MAP2.NET and GitHub links, issue reporting, MIT license.
+- English and Spanish translations (French is the source language).
+- Optional notifications when a share disconnects or reconnects.
+
+## 1.1 — 2026-12-21
+
+- Renamed from "Mes Partages" to Rebranche / Rebranché (settings carried over).
+- Modern Bonjour discovery with real host name resolution.
+- Soft mounts, 45 s timeout on automatic reconnects, and automatic unmount of shares whose server stopped responding (no more frozen Finder).
+- A share mounted by name and by IP address is recognized as the same share.
+- Share names with `#`, `?`, `%`, accents or spaces handled correctly.
+- Logging (Console.app), version number, VoiceOver labels.
+- Swift package with unit tests.
+
+## 1.0 — 2026-12-21
+
+- First version: menu bar app that discovers SMB servers, lists their shares, connects them, and reconnects them automatically.

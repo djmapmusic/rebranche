@@ -1,0 +1,239 @@
+// Rebranché — interface du panneau (barre des menus et fenêtre principale).
+
+import SwiftUI
+import AppKit
+import RebrancheCore
+
+/// Orange de Rebranché (entre #F07A50 et #D9532E).
+extension Color {
+    static let rebranche = Color(red: 0.90, green: 0.40, blue: 0.24)
+}
+
+/// Actions qui ouvrent des fenêtres (fournies par l'AppDelegate).
+@MainActor
+final class WindowActions: ObservableObject {
+    var openSettings: () -> Void = {}
+    var openAbout: () -> Void = {}
+}
+
+struct ContentView: View {
+    @EnvironmentObject var s: Store
+    @EnvironmentObject var actions: WindowActions
+    @State private var newHost = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: "externaldrive.connected.to.line.below.fill").foregroundStyle(Color.rebranche)
+                Text("Rebranché").font(.headline)
+                Spacer()
+                Button { s.refreshAll() } label: { Image(systemName: "arrow.clockwise") }
+                    .accessibilityLabel(Text("Actualiser"))
+                    .buttonStyle(.borderless).help(Text("Actualiser"))
+                Menu {
+                    Button("Réglages…") { actions.openSettings() }
+                    Button("À propos de Rebranché") { actions.openAbout() }
+                    Divider()
+                    Button("Quitter Rebranché") { NSApp.terminate(nil) }
+                } label: { Image(systemName: "gearshape") }
+                .accessibilityLabel(Text("Réglages"))
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+
+            if !s.mounted.isEmpty {
+                SectionTitle("Connectés")
+                ForEach(s.mounted) { m in
+                    HStack(spacing: 8) {
+                        Image(systemName: "folder.fill").foregroundStyle(Color.rebranche)
+                        Button { s.open(m) } label: {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(verbatim: m.share).lineLimit(1)
+                                Text(verbatim: displayHost(m)).font(.caption2).foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain).help(Text("Ouvrir dans le Finder"))
+                        Button { s.disconnect(m) } label: { Image(systemName: "eject.fill") }
+                            .accessibilityLabel(Text("Déconnecter \(m.share)"))
+                            .buttonStyle(.borderless).help(Text("Déconnecter"))
+                    }
+                    .padding(.vertical, 2)
+                }
+                Divider()
+            }
+
+            SectionTitle("Serveurs")
+            if s.servers.isEmpty {
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Recherche de serveurs sur le réseau…").foregroundStyle(.secondary)
+                }
+            }
+            ForEach(s.servers) { srv in ServerSection(server: srv) }
+
+            if !s.selected.isEmpty {
+                Button { s.connectSelected() } label: {
+                    Text("Connecter la sélection (\(s.selected.count))").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                .keyboardShortcut(.defaultAction)
+            }
+
+            Divider()
+
+            HStack {
+                TextField("Ajouter un serveur (nom ou adresse IP)", text: $newHost)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(add)
+                Button("Ajouter", action: add).disabled(newHost.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+
+            if let msg = s.message {
+                HStack(alignment: .top, spacing: 6) {
+                    Image(systemName: "info.circle.fill").foregroundStyle(Color.rebranche)
+                    Text(verbatim: msg).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button { s.message = nil } label: { Image(systemName: "xmark") }.buttonStyle(.borderless)
+                        .accessibilityLabel(Text("Fermer le message"))
+                }
+            }
+
+            HStack {
+                if !s.mounted.isEmpty {
+                    Button("Tout déconnecter") { s.disconnectAll() }
+                }
+                Spacer()
+                Text(verbatim: "v\(s.version)").font(.caption2).foregroundStyle(.tertiary)
+            }
+        }
+        .padding(14)
+        .frame(width: 380)
+        .tint(Color.rebranche)
+    }
+
+    private func add() {
+        s.addServer(newHost)
+        newHost = ""
+    }
+
+    private func displayHost(_ m: MountedShare) -> String {
+        s.server(for: m)?.name ?? m.host
+    }
+}
+
+struct SectionTitle: View {
+    let key: LocalizedStringKey
+    init(_ k: LocalizedStringKey) { key = k }
+    var body: some View {
+        Text(key).textCase(.uppercase).font(.caption).fontWeight(.semibold).foregroundStyle(.secondary)
+    }
+}
+
+struct ServerSection: View {
+    @EnvironmentObject var s: Store
+    let server: Server
+
+    var body: some View {
+        let open = !s.collapsed.contains(server.id)
+        let state = s.listState[server.id] ?? .idle
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Button { s.toggleCollapsed(server) } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.bold))
+                            .rotationEffect(.degrees(open ? 90 : 0))
+                            .frame(width: 10)
+                        Image(systemName: "server.rack")
+                        Text(verbatim: server.name).fontWeight(.semibold)
+                        if server.name.lowercased() != server.host.lowercased() {
+                            Text(verbatim: server.host).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Spacer()
+                if state == .loading { ProgressView().controlSize(.small) }
+                Menu {
+                    Button("Actualiser la liste") { s.refreshShares(server) }
+                    Button("S'identifier dans le Finder…") { s.login(server) }
+                    if server.manual || state == .unreachable {
+                        Divider()
+                        Button("Retirer ce serveur", role: .destructive) { s.removeServer(server) }
+                    }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .accessibilityLabel(Text("Options de \(server.name)"))
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+            }
+
+            if open {
+                VStack(alignment: .leading, spacing: 3) {
+                    switch state {
+                    case .needsLogin:
+                        HStack {
+                            Text("Identification requise").font(.caption).foregroundStyle(.secondary)
+                            Button("S'identifier…") { s.login(server) }.controlSize(.small)
+                        }
+                    case .unreachable:
+                        Text("Serveur injoignable pour l'instant").font(.caption).foregroundStyle(.secondary)
+                    case .error(let m):
+                        Text(verbatim: m).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    default: EmptyView()
+                    }
+                    let names = s.shares[server.id] ?? []
+                    if names.isEmpty && state == .ok {
+                        Text("Aucun partage visible").font(.caption).foregroundStyle(.secondary)
+                    }
+                    ForEach(names, id: \.self) { name in ShareRow(server: server, name: name) }
+                }
+                .padding(.leading, 22)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+struct ShareRow: View {
+    @EnvironmentObject var s: Store
+    let server: Server
+    let name: String
+
+    var body: some View {
+        let k = s.key(server, name)
+        HStack(spacing: 6) {
+            if let m = s.mountedShare(server, name) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Button { s.open(m) } label: {
+                    Text(verbatim: name).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(Text("Ouvrir dans le Finder"))
+                Button { s.disconnect(m) } label: { Image(systemName: "eject") }
+                    .accessibilityLabel(Text("Déconnecter \(name)"))
+                    .buttonStyle(.borderless).help(Text("Déconnecter"))
+            } else if s.busy.contains(k) {
+                ProgressView().controlSize(.mini).frame(width: 14)
+                Text(verbatim: name).foregroundStyle(.secondary)
+                Spacer()
+            } else {
+                Toggle(isOn: Binding(get: { s.selected.contains(k) }, set: { _ in s.toggleSelected(server, name) })) {
+                    Text(verbatim: name)
+                }
+                .toggleStyle(.checkbox)
+                Spacer()
+                if s.isWanted(server, name) {
+                    Image(systemName: "clock.arrow.circlepath").foregroundStyle(Color.rebranche)
+                        .help(Text("Se reconnectera automatiquement dès que le serveur répond"))
+                    Button { s.forget(server, name) } label: { Image(systemName: "xmark.circle") }
+                        .accessibilityLabel(Text("Ne plus reconnecter \(name)"))
+                        .buttonStyle(.borderless).help(Text("Ne plus reconnecter automatiquement"))
+                }
+            }
+        }
+    }
+}
