@@ -1,9 +1,10 @@
 name: Tests
 
+# Manual for now: GitHub's macOS runners are often unavailable, which made
+# every push send a "Run failed" email. Start it from the Actions tab
+# (Tests → Run workflow). Tests also run locally with ./test.sh.
 on:
-  push:
-    branches: [main]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   test:
