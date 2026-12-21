@@ -2,6 +2,7 @@
 
 ## 1.3 — in progress
 
+- Automatic updates (Sparkle): Rebranche checks once a day and offers new versions; updates are signed and a tampered file is refused.
 - Runs on Intel Macs too (universal app: Apple silicon + Intel).
 - The map2.net link in the About window opens the Rebranche page directly.
 - Demo mode for screenshots (made-up servers, no network access).

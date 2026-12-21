@@ -14,6 +14,9 @@ SCRATCH="$HOME/Library/Caches/rebranche-build"
 xcrun swift build -c release --arch arm64 --arch x86_64 --scratch-path "$SCRATCH"
 BIN="$(xcrun swift build -c release --arch arm64 --arch x86_64 --scratch-path "$SCRATCH" --show-bin-path)"
 cp "$BIN/Rebranche" "$APP/Contents/MacOS/Rebranche"
+# Sparkle (mise à jour automatique) va dans Contents/Frameworks
+mkdir -p "$APP/Contents/Frameworks"
+ditto "$BIN/Sparkle.framework" "$APP/Contents/Frameworks/Sparkle.framework"
 cp -X Info.plist "$APP/Contents/Info.plist"
 # Traductions : vérifie qu'il n'en manque aucune, puis génère et copie les fichiers .strings.
 python3 Tools/check_translations.py
@@ -29,6 +32,8 @@ xcrun swift Tools/MakeIcon.swift "$WORK/AppIcon.iconset"
 iconutil -c icns "$WORK/AppIcon.iconset" -o "$APP/Contents/Resources/AppIcon.icns"
 cp -X LICENSE "$APP/Contents/Resources/LICENSE"
 xattr -cr "$APP"
+# Signature ad hoc : d'abord les morceaux de Sparkle, puis l'app
+codesign --force --deep --sign - "$APP/Contents/Frameworks/Sparkle.framework"
 codesign --force --sign - "$APP"
 
 # Mode publication : release.sh demande l'app dans un dossier, sans l'installer.

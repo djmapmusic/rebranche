@@ -14,6 +14,7 @@ extension Color {
 final class WindowActions: ObservableObject {
     var openSettings: () -> Void = {}
     var openAbout: () -> Void = {}
+    var checkForUpdates: () -> Void = {}
 }
 
 struct ContentView: View {
@@ -33,6 +34,7 @@ struct ContentView: View {
                 Menu {
                     Button("Réglages…") { actions.openSettings() }
                     Button("À propos de Rebranché") { actions.openAbout() }
+                    Button("Rechercher les mises à jour…") { actions.checkForUpdates() }
                     Divider()
                     Button("Quitter Rebranché") { NSApp.terminate(nil) }
                 } label: { Image(systemName: "gearshape") }

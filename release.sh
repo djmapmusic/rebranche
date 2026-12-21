@@ -27,6 +27,20 @@ hdiutil create -quiet -volname "Rebranché" -srcfolder "$WORK/dmg" -fs HFS+ -for
 
 cp -X "$WORK/Rebranche.zip" "$ZIP"
 cp -X "$WORK/Rebranche.dmg" "$DMG"
-echo "✅ Prêt pour GitHub :"
+
+# Liste des versions pour la mise à jour automatique (Sparkle) : appcast.xml, à la racine du dépôt.
+# La version est signée avec la clé du trousseau (compte « rebranche », créée par generate_keys).
+# Notes de version affichées dans la fenêtre de mise à jour : ReleaseNotes/<version>.html (facultatif).
+SPARKLE="${SPARKLE_BIN:-$HOME/Library/Caches/rebranche-tools/sparkle/bin}"
+mkdir "$WORK/appcast"
+cp "$WORK/Rebranche.zip" "$WORK/appcast/Rebranche-$VERSION.zip"
+[ -f appcast.xml ] && cp -X appcast.xml "$WORK/appcast/appcast.xml"
+[ -f "ReleaseNotes/$VERSION.html" ] && cp -X "ReleaseNotes/$VERSION.html" "$WORK/appcast/Rebranche-$VERSION.html"
+"$SPARKLE/generate_appcast" --account rebranche --embed-release-notes \
+  --download-url-prefix "${DOWNLOAD_PREFIX:-https://github.com/djmapmusic/rebranche/releases/download/v$VERSION/}" \
+  --link "https://www.map2.net/rebranche.html" \
+  "$WORK/appcast"
+cp -X "$WORK/appcast/appcast.xml" "${APPCAST_OUT:-appcast.xml}"
+echo "✅ Prêt pour GitHub (et appcast.xml mis à jour) :"
 ls -lh "$ZIP" "$DMG"
 shasum -a 256 "$ZIP" "$DMG"

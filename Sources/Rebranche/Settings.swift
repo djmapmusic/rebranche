@@ -69,6 +69,7 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @EnvironmentObject var s: Store
+    @EnvironmentObject var updates: Updates
     @State private var language = AppLanguage.current
     private let initialLanguage = AppLanguage.current
 
@@ -89,6 +90,12 @@ private struct GeneralSettings: View {
                 get: { s.launchAtLogin }, set: { s.setLaunchAtLogin($0) }))
             Toggle("Masquer les partages du bureau et du Finder", isOn: $s.hideFromDesktop)
             Text("Les partages masqués restent accessibles depuis Rebranché.").font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Toggle("Rechercher les mises à jour automatiquement", isOn: Binding(
+                    get: { updates.automatic }, set: { updates.automatic = $0 }))
+                Spacer()
+                Button("Rechercher maintenant") { updates.checkNow() }.disabled(!updates.canCheck)
+            }
         }
         .formStyle(.grouped)
     }

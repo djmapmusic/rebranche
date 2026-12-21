@@ -9,6 +9,7 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let store = Store()
     let actions = WindowActions()
+    let updates = Updates()
     private var windows: [String: NSWindow] = [:]
     private var atLogin = false
 
@@ -16,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         super.init()
         actions.openSettings = { [weak self] in self?.showSettings() }
         actions.openAbout = { [weak self] in self?.showAbout() }
+        actions.checkForUpdates = { [weak self] in self?.updates.checkNow() }
     }
 
     func applicationWillFinishLaunching(_ n: Notification) {
@@ -94,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func showSettings() {
         show("settings", title: String(localized: "Réglages de Rebranché"), resizable: false) {
-            SettingsView().environmentObject(self.store)
+            SettingsView().environmentObject(self.store).environmentObject(self.updates)
         }
     }
 
@@ -185,6 +187,8 @@ struct RebrancheApp: App {
         .commands {
             CommandGroup(replacing: .appInfo) {
                 Button("À propos de Rebranché") { delegate.showAbout() }
+                Button("Rechercher les mises à jour…") { delegate.updates.checkNow() }
+                    .disabled(Store.demo)
             }
             CommandGroup(replacing: .appSettings) {
                 Button("Réglages…") { delegate.showSettings() }

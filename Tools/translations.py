@@ -20,6 +20,9 @@ T = {
 # Panneau
 "Actualiser": ("Refresh", "Actualizar"),
 "Réglages…": ("Settings…", "Ajustes…"),
+"Rechercher les mises à jour…": ("Check for Updates…", "Buscar actualizaciones…"),
+"Rechercher les mises à jour automatiquement": ("Automatically check for updates", "Buscar actualizaciones automáticamente"),
+"Rechercher maintenant": ("Check Now", "Buscar ahora"),
 "Réglages": ("Settings", "Ajustes"),
 "Connectés": ("Connected", "Conectadas"),
 "Ouvrir dans le Finder": ("Open in Finder", "Abrir en el Finder"),
