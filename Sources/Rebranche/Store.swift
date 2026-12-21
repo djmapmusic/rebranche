@@ -39,6 +39,13 @@ final class Store: ObservableObject {
     @Published var network = CurrentNetwork(routerIP: nil, routerMAC: nil, vpnActive: false)
     /// Dernier signal de réveil envoyé, par serveur.
     @Published var wokeAt: [String: Date] = [:]
+    /// Historique des déconnexions et reconnexions (le plus récent d'abord ; gardé sur ce Mac seulement).
+    @Published var history: [HistoryEvent] = []
+    /// Dernier résultat connu : le serveur répond-il ? (par Server.id)
+    @Published var reachable: [String: Bool] = [:]
+    /// Partages démontés exprès (serveur muet) : pas besoin de les noter aussi comme « perdus ».
+    private var expectedGone: Set<String> = []
+    private var missCount: [String: Int] = [:]
 
     /// La reconnexion automatique est-elle permise ici ?
     var networkAllowed: Bool {
@@ -86,6 +93,7 @@ final class Store: ObservableObject {
         notifyReconnect = defaults.bool(forKey: "notifyOn")
         onlyKnownNetworks = defaults.bool(forKey: "onlyKnown")
         allowVPN = defaults.object(forKey: "allowVPN") as? Bool ?? true
+        if let d = defaults.data(forKey: "history"), let h = try? JSONDecoder().decode([HistoryEvent].self, from: d) { history = h }
         if let d = defaults.data(forKey: "networks"), let n = try? JSONDecoder().decode([NetworkPlace].self, from: d) { knownNetworks = n }
         if let d = defaults.data(forKey: "servers"), let s = try? JSONDecoder().decode([Server].self, from: d) { servers = s }
         if let d = defaults.data(forKey: "wanted"), let w = try? JSONDecoder().decode(Set<Wanted>.self, from: d) { wanted = w }
@@ -241,9 +249,10 @@ final class Store: ObservableObject {
                 case .ok(let names):
                     self.shares[s.id] = names
                     self.listState[s.id] = .ok
+                    self.noteReachable(s, true)
                     self.save()
-                case .failed(.needsLogin): self.listState[s.id] = .needsLogin
-                case .failed(.unreachable): self.listState[s.id] = .unreachable
+                case .failed(.needsLogin): self.listState[s.id] = .needsLogin; self.noteReachable(s, true)
+                case .failed(.unreachable): self.listState[s.id] = .unreachable; self.noteReachable(s, false)
                 case .failed(.other(let m)):
                     log.error("Liste des partages de \(s.name, privacy: .public) : \(m, privacy: .public)")
                     self.listState[s.id] = .error(m)
@@ -284,13 +293,13 @@ final class Store: ObservableObject {
         let m = currentSMBMounts()
         guard m != mounted else { return }
         // Un partage géré par Rebranché vient de disparaître sans qu'on l'ait demandé ?
-        if notifyDisconnect {
-            let still = Set(m.map(\.path))
-            for old in mounted where !still.contains(old.path) {
-                if let s = server(for: old), isWanted(s, old.share) {
-                    Notifier.post(String(localized: "Partage déconnecté"),
-                                  String(localized: "« \(old.share) » sur \(s.name) n'est plus connecté. Rebranché le reconnectera dès que possible."))
-                }
+        let still = Set(m.map(\.path))
+        for old in mounted where !still.contains(old.path) {
+            guard let s = server(for: old), isWanted(s, old.share) else { continue }
+            if expectedGone.remove(old.path) == nil { record(.lost, s, old.share) }
+            if notifyDisconnect {
+                Notifier.post(String(localized: "Partage déconnecté"),
+                              String(localized: "« \(old.share) » sur \(s.name) n'est plus connecté. Rebranché le reconnectera dès que possible."))
             }
         }
         mounted = m
@@ -331,7 +340,12 @@ final class Store: ObservableObject {
         guard !busy.contains(k) else { return }
         busy.insert(k)
         defer { busy.remove(k) }
-        if Store.demo { await demoConnect(s, share); return }
+        if Store.demo {
+            let was = mountedShare(s, share) != nil
+            await demoConnect(s, share)
+            if !interactive && !was && mountedShare(s, share) != nil { record(.restored, s, share) }
+            return
+        }
         refreshMounted()
         if mountedShare(s, share) != nil {          // déjà monté (peut-être par le Finder, sous un autre nom)
             wanted.insert(Wanted(server: s.id, share: share)); save()
@@ -345,6 +359,7 @@ final class Store: ObservableObject {
             log.info("Connecté : \(share, privacy: .public)")
             wanted.insert(Wanted(server: s.id, share: share))
             save()
+            if !interactive { record(.restored, s, share) }
             if !interactive && notifyReconnect {
                 Notifier.post(String(localized: "Partage reconnecté"),
                               String(localized: "« \(share) » sur \(s.name) est de nouveau connecté."))
@@ -424,6 +439,7 @@ final class Store: ObservableObject {
             Task {
                 let ok = Store.demo ? !demoOffline.contains(s.id) : await isReachable(s.host)
                 busy.remove(w.key)
+                noteReachable(s, ok)
                 if ok { await connect(s, w.share, interactive: false) } else { wakeIfNeeded(s) }
             }
         }
@@ -477,6 +493,7 @@ final class Store: ObservableObject {
     func wake(_ s: Server) {
         guard !Store.demo, let mac = s.mac else { return }
         wokeAt[s.id] = Date()
+        record(.wake, s, nil)
         Task.detached {
             let ok = sendWakeOnLAN(mac: mac)
             log.notice("Réveil de \(s.name, privacy: .public) (\(mac, privacy: .public)) : \(ok ? "signal envoyé" : "échec", privacy: .public)")
@@ -502,7 +519,9 @@ final class Store: ObservableObject {
         for (sid, items) in byServer {
             guard let s = items.first?.1 else { continue }
             Task {
-                if await isReachable(s.host, timeout: 4) {
+                let up = await isReachable(s.host, timeout: 4)
+                noteReachable(s, up)
+                if up {
                     silentCount[sid] = 0
                     return
                 }
@@ -513,6 +532,8 @@ final class Store: ObservableObject {
                 silentCount[sid] = 0
                 for (m, _) in items {
                     let path = m.path
+                    expectedGone.insert(path)
+                    record(.silent, s, m.share)
                     let ok = await Task.detached { forceUnmount(path) }.value
                     log.notice("Serveur \(s.name, privacy: .public) muet : démontage de \(m.share, privacy: .public) → \(ok ? "OK" : "échec", privacy: .public)")
                 }
@@ -550,6 +571,51 @@ final class Store: ObservableObject {
     }
 
     /// Oublie tous les serveurs et partages enregistrés (ne déconnecte rien).
+    // MARK: Historique et santé
+
+    func record(_ kind: HistoryEvent.Kind, _ s: Server, _ share: String?) {
+        history = appendEvent(HistoryEvent(kind: kind, server: s.id, serverName: s.name, share: share), to: history)
+        saveHistory()
+    }
+
+    func saveHistory() {
+        guard !Store.demo else { return }
+        defaults.set(try? JSONEncoder().encode(history), forKey: "history")
+    }
+
+    func clearHistory() {
+        history = []
+        saveHistory()
+    }
+
+    /// Note si le serveur répond ; un changement est ajouté à l'historique
+    /// (seulement pour les serveurs dont on garde des partages connectés).
+    /// Un serveur n'est déclaré muet qu'après 2 vérifications ratées de suite
+    /// (la première vérification après le démarrage ou le réveil du Mac échoue parfois pour rien).
+    func noteReachable(_ s: Server, _ ok: Bool) {
+        if ok { missCount[s.id] = 0 } else {
+            let n = (missCount[s.id] ?? 0) + 1
+            missCount[s.id] = n
+            if n < 2 && !Store.demo { return }
+        }
+        let before = reachable[s.id]
+        guard before != ok else { return }
+        reachable[s.id] = ok
+        guard before != nil, wanted.contains(where: { $0.server == s.id }) else { return }
+        record(ok ? .serverUp : .serverDown, s, nil)
+    }
+
+    func health(_ s: Server) -> Health {
+        let w = wanted.filter { $0.server == s.id }
+        let mountedCount = w.filter { mountedShare(s, $0.share) != nil }.count
+        return serverHealth(reachable: reachable[s.id], wanted: w.count, mountedWanted: mountedCount,
+                            recentDrops: dropCount(history, server: s.id, since: Date().addingTimeInterval(-86_400)))
+    }
+
+    func drops(_ s: Server, days: Int) -> Int {
+        dropCount(history, server: s.id, since: Date().addingTimeInterval(-Double(days) * 86_400))
+    }
+
     func resetAll() {
         servers = []; wanted = []; shares = [:]; listState = [:]; aliases = [:]; selected = []; collapsed = []
         save()

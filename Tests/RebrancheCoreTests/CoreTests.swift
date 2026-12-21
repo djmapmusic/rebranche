@@ -164,4 +164,34 @@ final class ShareListTests: XCTestCase {
         let s = try JSONDecoder().decode(Server.self, from: old)
         XCTAssertNil(s.mac); XCTAssertNil(s.wake)
     }
+
+    // MARK: Historique et santé
+
+    func testAppendEventKeepsNewestFirstAndLimit() {
+        var list: [HistoryEvent] = []
+        for n in 0..<5 { list = appendEvent(HistoryEvent(kind: .lost, server: "nas", serverName: "NAS", share: "S\(n)"), to: list, limit: 3) }
+        XCTAssertEqual(list.map(\.share), ["S4", "S3", "S2"])
+    }
+
+    func testDropCount() {
+        let now = Date()
+        let ev = [
+            HistoryEvent(date: now, kind: .lost, server: "a", serverName: "A"),
+            HistoryEvent(date: now, kind: .restored, server: "a", serverName: "A"),
+            HistoryEvent(date: now, kind: .serverDown, server: "a", serverName: "A"),
+            HistoryEvent(date: now.addingTimeInterval(-90_000), kind: .lost, server: "a", serverName: "A"),
+            HistoryEvent(date: now, kind: .lost, server: "b", serverName: "B"),
+        ]
+        XCTAssertEqual(dropCount(ev, server: "a", since: now.addingTimeInterval(-86_400)), 2)
+    }
+
+    func testHealth() {
+        XCTAssertEqual(serverHealth(reachable: true, wanted: 2, mountedWanted: 2, recentDrops: 0), .good)
+        XCTAssertEqual(serverHealth(reachable: true, wanted: 2, mountedWanted: 1, recentDrops: 0), .unstable)
+        XCTAssertEqual(serverHealth(reachable: true, wanted: 1, mountedWanted: 1, recentDrops: 3), .unstable)
+        XCTAssertEqual(serverHealth(reachable: false, wanted: 1, mountedWanted: 0, recentDrops: 0), .down)
+        XCTAssertEqual(serverHealth(reachable: nil, wanted: 0, mountedWanted: 0, recentDrops: 0), .unknown)
+        XCTAssertEqual(serverHealth(reachable: nil, wanted: 1, mountedWanted: 1, recentDrops: 0), .good)
+        XCTAssertEqual(serverHealth(reachable: true, wanted: 0, mountedWanted: 0, recentDrops: 0), .good)
+    }
 }

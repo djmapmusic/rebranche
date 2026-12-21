@@ -15,6 +15,7 @@ final class WindowActions: ObservableObject {
     var openSettings: () -> Void = {}
     var openAbout: () -> Void = {}
     var checkForUpdates: () -> Void = {}
+    var openHistory: () -> Void = {}
 }
 
 struct ContentView: View {
@@ -33,6 +34,7 @@ struct ContentView: View {
                     .buttonStyle(.borderless).help(Text("Actualiser"))
                 Menu {
                     Button("Réglages…") { actions.openSettings() }
+                    Button("Historique…") { actions.openHistory() }
                     Button("À propos de Rebranché") { actions.openAbout() }
                     Button("Rechercher les mises à jour…") { actions.checkForUpdates() }
                     Divider()
@@ -152,6 +154,7 @@ struct ServerSection: View {
                             .frame(width: 10)
                         Image(systemName: "server.rack")
                         Text(verbatim: server.name).fontWeight(.semibold)
+                        HealthDot(health: s.health(server), drops: s.drops(server, days: 1))
                         if server.name.lowercased() != server.host.lowercased() {
                             Text(verbatim: server.host).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                         }
@@ -248,6 +251,42 @@ struct ShareRow: View {
                         .buttonStyle(.borderless).help(Text("Ne plus reconnecter automatiquement"))
                 }
             }
+        }
+    }
+}
+
+/// Voyant de santé d'un serveur (vert, orange, rouge, gris), avec une bulle d'aide.
+struct HealthDot: View {
+    let health: Health
+    let drops: Int
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 8, height: 8)
+            .overlay(Circle().strokeBorder(.black.opacity(0.15), lineWidth: 0.5))
+            .help(Text(label))
+            .accessibilityElement()
+            .accessibilityLabel(Text(label))
+    }
+
+    private var color: Color {
+        switch health {
+        case .good: .green
+        case .unstable: .orange
+        case .down: .red
+        case .unknown: .gray.opacity(0.5)
+        }
+    }
+
+    private var label: String {
+        switch health {
+        case .good: String(localized: "En bonne santé")
+        case .unstable:
+            drops >= 3 ? String(localized: "Instable : \(drops) déconnexions en 24 h")
+                       : String(localized: "Un partage attend d'être reconnecté")
+        case .down: String(localized: "Ne répond pas")
+        case .unknown: String(localized: "Pas encore vérifié")
         }
     }
 }

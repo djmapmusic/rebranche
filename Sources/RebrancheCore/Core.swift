@@ -253,3 +253,56 @@ public func reconnectAllowed(onlyKnown: Bool, known: [NetworkPlace], currentRout
     guard let cur = currentRouterMAC else { return false }
     return known.contains { $0.routerMAC == cur }
 }
+
+// MARK: - Historique et santé des serveurs
+
+/// Un événement de l'historique (gardé sur le Mac seulement).
+public struct HistoryEvent: Codable, Hashable, Identifiable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        case lost          // un partage géré a disparu sans qu'on le demande
+        case restored      // reconnecté automatiquement
+        case silent        // démonté parce que le serveur ne répondait plus
+        case serverDown    // le serveur ne répond plus
+        case serverUp      // le serveur répond de nouveau
+        case wake          // signal de réveil envoyé
+    }
+    public var id: UUID
+    public var date: Date
+    public var kind: Kind
+    public var server: String        // Server.id
+    public var serverName: String
+    public var share: String?
+    public init(id: UUID = UUID(), date: Date = Date(), kind: Kind, server: String, serverName: String, share: String? = nil) {
+        self.id = id; self.date = date; self.kind = kind
+        self.server = server; self.serverName = serverName; self.share = share
+    }
+}
+
+/// Ajoute un événement en tête (le plus récent d'abord) et garde au plus `limit` événements.
+public func appendEvent(_ e: HistoryEvent, to list: [HistoryEvent], limit: Int = 300) -> [HistoryEvent] {
+    Array(([e] + list).prefix(limit))
+}
+
+/// Voyant de santé d'un serveur.
+public enum Health: String, Sendable {
+    case good       // vert : il répond et tous ses partages voulus sont connectés
+    case unstable   // orange : il répond, mais un partage manque ou il a décroché souvent récemment
+    case down       // rouge : il ne répond pas
+    case unknown    // gris : pas encore vérifié, ou rien à surveiller
+}
+
+/// Nombre de pertes de connexion (partage perdu ou serveur muet) d'un serveur depuis `since`.
+public func dropCount(_ events: [HistoryEvent], server: String, since: Date) -> Int {
+    events.filter { $0.server == server && $0.date >= since && ($0.kind == .lost || $0.kind == .serverDown) }.count
+}
+
+/// Calcule le voyant d'un serveur.
+/// - reachable : dernier résultat connu (nil = pas encore vérifié)
+/// - wanted / mountedWanted : partages à garder connectés, et combien le sont
+/// - recentDrops : pertes de connexion des dernières 24 h
+public func serverHealth(reachable: Bool?, wanted: Int, mountedWanted: Int, recentDrops: Int) -> Health {
+    guard let r = reachable else { return wanted > 0 && mountedWanted == wanted ? .good : .unknown }
+    if !r { return .down }
+    if mountedWanted < wanted || recentDrops >= 3 { return .unstable }
+    return .good
+}

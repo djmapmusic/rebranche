@@ -27,6 +27,21 @@ extension Store {
         mounted = [MountedShare(host: home.host, share: names.homeShares[0], path: "/Volumes/" + names.homeShares[0])]
         wanted = [Wanted(server: home.id, share: names.homeShares[0])]
         selected = []; busy = []; message = nil; demoOffline = []
+        reachable = [home.id: true, studio.id: true]
+        // Un peu d'historique inventé, pour la fenêtre Historique.
+        let now = Date()
+        func ev(_ h: Double, _ k: HistoryEvent.Kind, _ s: Server, _ sh: String? = nil) -> HistoryEvent {
+            HistoryEvent(date: now.addingTimeInterval(-h * 3600), kind: k, server: s.id, serverName: s.name, share: sh)
+        }
+        history = [
+            ev(2, .restored, home, names.homeShares[0]),
+            ev(2.05, .serverUp, home),
+            ev(2.3, .serverDown, home),
+            ev(2.3, .lost, home, names.homeShares[0]),
+            ev(26, .restored, home, names.homeShares[0]),
+            ev(26.1, .wake, home),
+            ev(26.2, .silent, home, names.homeShares[0]),
+        ]
     }
 
     /// Connexion simulée : un court délai, puis le partage apparaît comme connecté.
@@ -58,11 +73,14 @@ extension Store {
         at(7.5) {                                     // le NAS s'éteint : ses partages tombent
             self.demoOffline.insert(home.id)
             self.listState[home.id] = .unreachable
+            for m in self.mounted where self.server(for: m)?.id == home.id { self.record(.lost, home, m.share) }
             self.mounted.removeAll { self.server(for: $0)?.id == home.id }
+            self.noteReachable(home, false)
         }
         at(10.5) {                                    // il revient : Rebranché reconnecte tout seul
             self.demoOffline.remove(home.id)
             self.listState[home.id] = .ok
+            self.noteReachable(home, true)
             self.reconnectTick()
         }
     }

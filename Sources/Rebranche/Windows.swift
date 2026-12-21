@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         actions.openSettings = { [weak self] in self?.showSettings() }
         actions.openAbout = { [weak self] in self?.showAbout() }
         actions.checkForUpdates = { [weak self] in self?.updates.checkNow() }
+        actions.openHistory = { [weak self] in self?.showHistory() }
     }
 
     func applicationWillFinishLaunching(_ n: Notification) {
@@ -97,6 +98,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showSettings() {
         show("settings", title: String(localized: "Réglages de Rebranché"), resizable: false) {
             SettingsView().environmentObject(self.store).environmentObject(self.updates)
+        }
+    }
+
+    func showHistory() {
+        show("history", title: String(localized: "Historique de Rebranché"), resizable: false) {
+            HistoryView().environmentObject(self.store)
         }
     }
 
@@ -193,6 +200,8 @@ struct RebrancheApp: App {
             CommandGroup(replacing: .appSettings) {
                 Button("Réglages…") { delegate.showSettings() }
                     .keyboardShortcut(",", modifiers: .command)
+                Button("Historique…") { delegate.showHistory() }
+                    .keyboardShortcut("y", modifiers: .command)
             }
         }
     }

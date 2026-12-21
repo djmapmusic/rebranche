@@ -5,6 +5,8 @@
 - Automatic updates (Sparkle): Rebranche checks once a day and offers new versions; updates are signed and a tampered file is refused.
 - Wake-on-LAN: Rebranche learns each server's hardware address and can wake a sleeping NAS (menu of the server, or automatically when needed).
 - Reconnect only on my networks (optional): a network is recognized by its router; also allowed when a VPN is on.
+- History window (⌘Y): disconnections, automatic reconnections, unresponsive servers and wake signals, kept on this Mac (300 events).
+- Health light next to each server: green (fine), orange (a share is waiting, or 3+ drops in 24 h), red (not responding), grey (not checked yet).
 - Runs on Intel Macs too (universal app: Apple silicon + Intel).
 - The map2.net link in the About window opens the Rebranche page directly.
 - Demo mode for screenshots (made-up servers, no network access).
