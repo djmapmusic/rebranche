@@ -170,7 +170,7 @@ private struct AdvancedSettings: View {
 
 struct AboutView: View {
     @EnvironmentObject var s: Store
-    private let site = URL(string: "https://www.map2.net/")!
+    private let site = URL(string: "https://www.map2.net/rebranche.html")!
     private let repo = URL(string: "https://github.com/djmapmusic/rebranche")!
     private let issues = URL(string: "https://github.com/djmapmusic/rebranche/issues")!
     private let license = URL(string: "https://github.com/djmapmusic/rebranche/blob/main/LICENSE")!

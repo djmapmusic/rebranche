@@ -11,8 +11,8 @@ APP="$WORK/Rebranche.app"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Les fichiers intermédiaires vont dans les caches du Mac (pas sur le disque exFAT).
 SCRATCH="$HOME/Library/Caches/rebranche-build"
-xcrun swift build -c release --arch arm64 --scratch-path "$SCRATCH"
-BIN="$(xcrun swift build -c release --arch arm64 --scratch-path "$SCRATCH" --show-bin-path)"
+xcrun swift build -c release --arch arm64 --arch x86_64 --scratch-path "$SCRATCH"
+BIN="$(xcrun swift build -c release --arch arm64 --arch x86_64 --scratch-path "$SCRATCH" --show-bin-path)"
 cp "$BIN/Rebranche" "$APP/Contents/MacOS/Rebranche"
 cp -X Info.plist "$APP/Contents/Info.plist"
 # Traductions : vérifie qu'il n'en manque aucune, puis génère et copie les fichiers .strings.

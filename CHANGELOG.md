@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3 — in progress
+
+- Runs on Intel Macs too (universal app: Apple silicon + Intel).
+- The map2.net link in the About window opens the Rebranche page directly.
+- Demo mode for screenshots (made-up servers, no network access).
+
 ## 1.2 — 2026-12-21
 
 - New orange icon, orange accents, and an orange dot in the menu bar while a share waits to reconnect.
