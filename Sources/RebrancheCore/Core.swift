@@ -306,3 +306,83 @@ public func serverHealth(reachable: Bool?, wanted: Int, mountedWanted: Int, rece
     if mountedWanted < wanted || recentDrops >= 3 { return .unstable }
     return .good
 }
+
+// MARK: - Groupes de partages
+
+/// Un groupe de partages qu'on connecte ou déconnecte d'un coup (ex. « Studio » : Projets + Musique).
+public struct ShareGroup: Codable, Hashable, Identifiable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var members: [Wanted]
+    public init(id: UUID = UUID(), name: String, members: [Wanted]) {
+        self.id = id; self.name = name; self.members = members
+    }
+}
+
+/// Retrouve un groupe par son nom (sans tenir compte des majuscules ni des espaces autour).
+public func findGroup(_ name: String, in groups: [ShareGroup]) -> ShareGroup? {
+    let n = name.trimmingCharacters(in: .whitespaces).lowercased()
+    return groups.first { $0.name.trimmingCharacters(in: .whitespaces).lowercased() == n }
+}
+
+/// Membres uniques, dans l'ordre (un même partage n'apparaît qu'une fois).
+public func uniqueMembers(_ m: [Wanted]) -> [Wanted] {
+    var seen = Set<String>()
+    return m.filter { seen.insert($0.key).inserted }
+}
+
+// MARK: - Export et import des réglages
+
+/// Fichier d'export : serveurs, partages à garder connectés, groupes, réseaux et préférences.
+/// Aucun mot de passe : ils restent dans le trousseau de macOS.
+public struct SettingsExport: Codable, Sendable {
+    public static let currentFormat = 1
+    public var format: Int
+    public var app: String
+    public var exportedAt: Date
+    public var servers: [Server]
+    public var wanted: [Wanted]
+    public var groups: [ShareGroup]
+    public var networks: [NetworkPlace]
+    public var preferences: [String: String]
+
+    public init(servers: [Server], wanted: [Wanted], groups: [ShareGroup], networks: [NetworkPlace],
+                preferences: [String: String], exportedAt: Date = Date()) {
+        format = Self.currentFormat; app = "Rebranche"; self.exportedAt = exportedAt
+        self.servers = servers; self.wanted = wanted; self.groups = groups
+        self.networks = networks; self.preferences = preferences
+    }
+
+    public func encoded() throws -> Data {
+        let e = JSONEncoder()
+        e.outputFormatting = [.prettyPrinted, .sortedKeys]
+        e.dateEncodingStrategy = .iso8601
+        return try e.encode(self)
+    }
+
+    public enum ImportError: Error, Equatable { case notRebranche, newerFormat(Int) }
+
+    public static func decode(_ data: Data) throws -> SettingsExport {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        let x = try d.decode(SettingsExport.self, from: data)
+        guard x.app == "Rebranche" else { throw ImportError.notRebranche }
+        guard x.format <= currentFormat else { throw ImportError.newerFormat(x.format) }
+        return x
+    }
+}
+
+/// Fusionne des serveurs importés avec ceux déjà connus (même Server.id : on garde l'existant,
+/// en complétant l'adresse matérielle et le réveil s'ils manquaient).
+public func mergeServers(_ current: [Server], _ incoming: [Server]) -> [Server] {
+    var out = current
+    for s in incoming {
+        if let i = out.firstIndex(where: { $0.id == s.id }) {
+            if out[i].mac == nil { out[i].mac = s.mac }
+            if out[i].wake == nil { out[i].wake = s.wake }
+        } else {
+            out.append(s)
+        }
+    }
+    return out
+}

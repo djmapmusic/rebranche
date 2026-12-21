@@ -7,6 +7,10 @@
 - Reconnect only on my networks (optional): a network is recognized by its router; also allowed when a VPN is on.
 - History window (⌘Y): disconnections, automatic reconnections, unresponsive servers and wake signals, kept on this Mac (300 events).
 - Health light next to each server: green (fine), orange (a share is waiting, or 3+ drops in 24 h), red (not responding), grey (not checked yet).
+- Share groups: save checked (or connected) shares as a group, then connect or disconnect the whole group in one click.
+- Global keyboard shortcut (default ⌃⌥⌘R) to open or close the window from any app.
+- Shortcuts app actions: connect/disconnect a group, reconnect my shares, disconnect everything, open Rebranche. Also `rebranche://` links.
+- Export and import settings (servers, groups, networks, preferences — never passwords).
 - Runs on Intel Macs too (universal app: Apple silicon + Intel).
 - The map2.net link in the About window opens the Rebranche page directly.
 - Demo mode for screenshots (made-up servers, no network access).

@@ -1,6 +1,8 @@
 // Rebranché — fenêtres Réglages et À propos.
 
 import SwiftUI
+import UniformTypeIdentifiers
+import RebrancheCore
 import AppKit
 
 // MARK: - Langue
@@ -90,6 +92,11 @@ private struct GeneralSettings: View {
                 get: { s.launchAtLogin }, set: { s.setLaunchAtLogin($0) }))
             Toggle("Masquer les partages du bureau et du Finder", isOn: $s.hideFromDesktop)
             Text("Les partages masqués restent accessibles depuis Rebranché.").font(.caption).foregroundStyle(.secondary)
+            Picker("Raccourci clavier", selection: $s.hotKey) {
+                Text("Aucun").tag("")
+                ForEach(HotKeyChoice.all) { c in Text(verbatim: c.label).tag(c.id) }
+            }
+            Text("Ouvre ou ferme la fenêtre de Rebranché, peu importe l'app devant.").font(.caption).foregroundStyle(.secondary)
             HStack {
                 Toggle("Rechercher les mises à jour automatiquement", isOn: Binding(
                     get: { updates.automatic }, set: { updates.automatic = $0 }))
@@ -191,6 +198,20 @@ private struct AdvancedSettings: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             Section {
+                HStack {
+                    Button("Exporter les réglages…") { exportSettings(s) }
+                    Button("Importer des réglages…") { importSettings(s) }
+                }
+                Text("Pour copier tes serveurs, groupes et préférences sur un autre Mac. Aucun mot de passe n'est exporté.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Section("App Raccourcis") {
+                Text("Rebranché ajoute ses actions à l'app Raccourcis : connecter ou déconnecter un groupe, reconnecter tes partages, tout déconnecter.")
+                    .font(.caption).foregroundStyle(.secondary)
+                Text(verbatim: "rebranche://connect-group?name=…   rebranche://disconnect-all")
+                    .font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+            }
+            Section {
                 Button("Oublier tous les serveurs…", role: .destructive) { confirmReset = true }
                 Text("Vide la liste des serveurs et des partages enregistrés. Ne déconnecte rien et ne touche pas au trousseau.")
                     .font(.caption).foregroundStyle(.secondary)
@@ -249,5 +270,44 @@ struct AboutView: View {
         }
         .padding(24)
         .frame(width: 340)
+    }
+}
+
+// MARK: - Export et import des réglages
+
+@MainActor
+func exportSettings(_ s: Store) {
+    let panel = NSSavePanel()
+    panel.nameFieldStringValue = "Rebranche-reglages.json"
+    panel.allowedContentTypes = [.json]
+    NSApp.activate(ignoringOtherApps: true)
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+        try s.makeExport().encoded().write(to: url, options: .atomic)
+        s.message = String(localized: "Réglages exportés.")
+    } catch {
+        s.message = String(localized: "Exportation impossible : \(error.localizedDescription)")
+    }
+}
+
+@MainActor
+func importSettings(_ s: Store) {
+    let panel = NSOpenPanel()
+    panel.allowedContentTypes = [.json]
+    panel.allowsMultipleSelection = false
+    NSApp.activate(ignoringOtherApps: true)
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    do {
+        let x = try SettingsExport.decode(Data(contentsOf: url))
+        let alert = NSAlert()
+        alert.messageText = String(localized: "Importer ces réglages ?")
+        alert.informativeText = String(localized: "\(x.servers.count) serveur(s), \(x.groups.count) groupe(s) et \(x.wanted.count) partage(s) à garder connectés seront ajoutés à ceux de ce Mac. Rien n'est effacé.")
+        alert.addButton(withTitle: String(localized: "Importer"))
+        alert.addButton(withTitle: String(localized: "Annuler"))
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        s.applyImport(x)
+        s.message = String(localized: "Réglages importés.")
+    } catch {
+        s.message = String(localized: "Ce fichier n'est pas un export de Rebranché valide.")
     }
 }

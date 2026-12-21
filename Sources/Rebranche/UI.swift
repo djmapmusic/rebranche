@@ -22,6 +22,8 @@ struct ContentView: View {
     @EnvironmentObject var s: Store
     @EnvironmentObject var actions: WindowActions
     @State private var newHost = ""
+    @State private var askGroupName = false
+    @State private var groupName = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -35,6 +37,8 @@ struct ContentView: View {
                 Menu {
                     Button("Réglages…") { actions.openSettings() }
                     Button("Historique…") { actions.openHistory() }
+                    Button("Nouveau groupe…") { groupName = ""; askGroupName = true }
+                        .disabled(s.selected.isEmpty && s.mounted.isEmpty)
                     Button("À propos de Rebranché") { actions.openAbout() }
                     Button("Rechercher les mises à jour…") { actions.checkForUpdates() }
                     Divider()
@@ -69,6 +73,12 @@ struct ContentView: View {
                 Divider()
             }
 
+            if !s.groups.isEmpty {
+                SectionTitle("Groupes")
+                ForEach(s.groups) { g in GroupRow(group: g) }
+                Divider()
+            }
+
             SectionTitle("Serveurs")
             if s.servers.isEmpty {
                 HStack(spacing: 6) {
@@ -79,12 +89,17 @@ struct ContentView: View {
             ForEach(s.servers) { srv in ServerSection(server: srv) }
 
             if !s.selected.isEmpty {
-                Button { s.connectSelected() } label: {
-                    Text("Connecter la sélection (\(s.selected.count))").frame(maxWidth: .infinity)
+                HStack {
+                    Button { s.connectSelected() } label: {
+                        Text("Connecter la sélection (\(s.selected.count))").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                    Button { groupName = ""; askGroupName = true } label: { Image(systemName: "folder.badge.plus") }
+                        .help(Text("Enregistrer la sélection comme groupe"))
+                        .accessibilityLabel(Text("Enregistrer la sélection comme groupe"))
                 }
-                .buttonStyle(.borderedProminent)
                 .controlSize(.large)
-                .keyboardShortcut(.defaultAction)
             }
 
             Divider()
@@ -117,6 +132,14 @@ struct ContentView: View {
         .padding(14)
         .frame(width: 380)
         .tint(Color.rebranche)
+        .alert("Nouveau groupe", isPresented: $askGroupName) {
+            TextField("Nom du groupe", text: $groupName)
+            Button("Créer") { s.createGroup(named: groupName) }
+            Button("Annuler", role: .cancel) {}
+        } message: {
+            Text(s.selected.isEmpty ? "Le groupe contiendra les partages connectés en ce moment."
+                                    : "Le groupe contiendra les partages cochés.")
+        }
     }
 
     private func add() {
@@ -287,6 +310,49 @@ struct HealthDot: View {
                        : String(localized: "Un partage attend d'être reconnecté")
         case .down: String(localized: "Ne répond pas")
         case .unknown: String(localized: "Pas encore vérifié")
+        }
+    }
+}
+
+/// Un groupe de partages : connecter ou déconnecter tout le groupe d'un clic.
+struct GroupRow: View {
+    @EnvironmentObject var s: Store
+    let group: ShareGroup
+    @State private var renaming = false
+    @State private var newName = ""
+
+    var body: some View {
+        let n = s.connectedCount(group), total = group.members.count
+        HStack(spacing: 8) {
+            Image(systemName: n == total ? "folder.fill.badge.person.crop" : "folder.badge.person.crop")
+                .foregroundStyle(n == total ? Color.rebranche : .secondary)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: group.name).lineLimit(1)
+                Text("\(n) sur \(total) connecté(s)").font(.caption2).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if n < total {
+                Button("Connecter") { s.connectGroup(group) }.controlSize(.small)
+            }
+            if n > 0 {
+                Button { s.disconnectGroup(group) } label: { Image(systemName: "eject.fill") }
+                    .buttonStyle(.borderless)
+                    .help(Text("Déconnecter le groupe"))
+                    .accessibilityLabel(Text("Déconnecter le groupe \(group.name)"))
+            }
+            Menu {
+                Button("Renommer…") { newName = group.name; renaming = true }
+                Button("Supprimer le groupe", role: .destructive) { s.deleteGroup(group) }
+            } label: { Image(systemName: "ellipsis.circle") }
+            .accessibilityLabel(Text("Options du groupe \(group.name)"))
+            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        }
+        .padding(.vertical, 2)
+        .help(Text(verbatim: group.members.map(\.share).joined(separator: ", ")))
+        .alert("Renommer le groupe", isPresented: $renaming) {
+            TextField("Nom du groupe", text: $newName)
+            Button("Renommer") { s.renameGroup(group, to: newName) }
+            Button("Annuler", role: .cancel) {}
         }
     }
 }

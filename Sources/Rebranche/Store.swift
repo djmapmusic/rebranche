@@ -35,6 +35,11 @@ final class Store: ObservableObject {
     /// … ou quand un VPN est actif.
     @Published var allowVPN: Bool { didSet { defaults.set(allowVPN, forKey: "allowVPN"); reconnectSoon(1) } }
     @Published var knownNetworks: [NetworkPlace] = []
+    /// Groupes de partages (connecter ou déconnecter plusieurs partages d'un coup).
+    @Published var groups: [ShareGroup] = []
+    /// Raccourci clavier global pour ouvrir Rebranché (voir HotKey.swift ; "" = aucun).
+    @Published var hotKey: String { didSet { defaults.set(hotKey, forKey: "hotkey"); onHotKeyChange?(hotKey) } }
+    var onHotKeyChange: ((String) -> Void)?
     /// Le réseau où se trouve le Mac en ce moment.
     @Published var network = CurrentNetwork(routerIP: nil, routerMAC: nil, vpnActive: false)
     /// Dernier signal de réveil envoyé, par serveur.
@@ -92,7 +97,9 @@ final class Store: ObservableObject {
         notifyDisconnect = defaults.bool(forKey: "notifyOff")
         notifyReconnect = defaults.bool(forKey: "notifyOn")
         onlyKnownNetworks = defaults.bool(forKey: "onlyKnown")
+        hotKey = defaults.string(forKey: "hotkey") ?? HotKeyChoice.defaultID
         allowVPN = defaults.object(forKey: "allowVPN") as? Bool ?? true
+        if let d = defaults.data(forKey: "groups"), let g = try? JSONDecoder().decode([ShareGroup].self, from: d) { groups = g }
         if let d = defaults.data(forKey: "history"), let h = try? JSONDecoder().decode([HistoryEvent].self, from: d) { history = h }
         if let d = defaults.data(forKey: "networks"), let n = try? JSONDecoder().decode([NetworkPlace].self, from: d) { knownNetworks = n }
         if let d = defaults.data(forKey: "servers"), let s = try? JSONDecoder().decode([Server].self, from: d) { servers = s }
@@ -165,6 +172,7 @@ final class Store: ObservableObject {
         defaults.set(try? JSONEncoder().encode(shares), forKey: "shares")
         defaults.set(Array(collapsed), forKey: "collapsed")
         defaults.set(try? JSONEncoder().encode(knownNetworks), forKey: "networks")
+        defaults.set(try? JSONEncoder().encode(groups), forKey: "groups")
     }
 
     // MARK: Serveurs
@@ -571,6 +579,116 @@ final class Store: ObservableObject {
     }
 
     /// Oublie tous les serveurs et partages enregistrés (ne déconnecte rien).
+    // MARK: Groupes de partages
+
+    /// Crée un groupe avec les partages cochés (ou, à défaut, ceux qui sont connectés).
+    @discardableResult
+    func createGroup(named name: String) -> ShareGroup? {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty else { return nil }
+        var members: [Wanted] = []
+        for srv in servers {
+            for sh in shares[srv.id] ?? [] where selected.contains(key(srv, sh)) {
+                members.append(Wanted(server: srv.id, share: sh))
+            }
+        }
+        if members.isEmpty {
+            members = mounted.compactMap { m in server(for: m).map { Wanted(server: $0.id, share: m.share) } }
+        }
+        members = uniqueMembers(members)
+        guard !members.isEmpty else { return nil }
+        let g = ShareGroup(name: n, members: members)
+        groups.removeAll { $0.name.lowercased() == n.lowercased() }
+        groups.append(g)
+        selected.removeAll()
+        save()
+        return g
+    }
+
+    func renameGroup(_ g: ShareGroup, to name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, let i = groups.firstIndex(where: { $0.id == g.id }) else { return }
+        groups[i].name = n
+        save()
+    }
+
+    func deleteGroup(_ g: ShareGroup) {
+        groups.removeAll { $0.id == g.id }
+        save()
+    }
+
+    /// Combien de partages du groupe sont connectés.
+    func connectedCount(_ g: ShareGroup) -> Int {
+        g.members.filter { w in servers.first { $0.id == w.server }.flatMap { mountedShare($0, w.share) } != nil }.count
+    }
+
+    func connectGroup(_ g: ShareGroup) {
+        message = nil
+        Task {
+            for w in g.members {
+                guard let srv = servers.first(where: { $0.id == w.server }), mountedShare(srv, w.share) == nil else { continue }
+                await connect(srv, w.share, interactive: true)
+            }
+        }
+    }
+
+    func disconnectGroup(_ g: ShareGroup) {
+        for w in g.members {
+            guard let srv = servers.first(where: { $0.id == w.server }), let m = mountedShare(srv, w.share) else { continue }
+            disconnect(m)
+        }
+    }
+
+    /// Reconnecte tout ce qui doit l'être, sans attendre la prochaine vérification.
+    func connectAllWanted() {
+        Task {
+            for w in wanted {
+                guard let srv = servers.first(where: { $0.id == w.server }), mountedShare(srv, w.share) == nil else { continue }
+                await connect(srv, w.share, interactive: true)
+            }
+        }
+    }
+
+    // MARK: Export et import des réglages
+
+    private static let exportedKeys = ["hide", "auto", "interval", "staleChecks", "notifyOff", "notifyOn",
+                                       "onlyKnown", "allowVPN", "hotkey"]
+
+    func makeExport() -> SettingsExport {
+        var prefs: [String: String] = [:]
+        for k in Store.exportedKeys {
+            if let v = defaults.object(forKey: k) { prefs[k] = "\(v)" }
+        }
+        return SettingsExport(servers: servers.sorted { $0.name < $1.name },
+                              wanted: wanted.sorted { $0.key < $1.key },
+                              groups: groups, networks: knownNetworks, preferences: prefs)
+    }
+
+    /// Ajoute les réglages importés à ceux du Mac (rien n'est effacé).
+    func applyImport(_ x: SettingsExport) {
+        servers = mergeServers(servers, x.servers)
+        wanted.formUnion(x.wanted)
+        for g in x.groups where !groups.contains(where: { $0.id == g.id || $0.name.lowercased() == g.name.lowercased() }) {
+            groups.append(g)
+        }
+        for n in x.networks where !knownNetworks.contains(where: { $0.id == n.id }) { knownNetworks.append(n) }
+        let p = x.preferences
+        func bool(_ k: String) -> Bool? { p[k].map { $0 == "1" || $0.lowercased() == "true" } }
+        if let v = bool("hide") { hideFromDesktop = v }
+        if let v = bool("auto") { autoReconnect = v }
+        if let v = p["interval"].flatMap(Int.init) { checkInterval = v }
+        if let v = p["staleChecks"].flatMap(Int.init) { staleChecks = v }
+        if let v = bool("notifyOff") { notifyDisconnect = v }
+        if let v = bool("notifyOn") { notifyReconnect = v }
+        if let v = bool("allowVPN") { allowVPN = v }
+        if let v = bool("onlyKnown") { onlyKnownNetworks = v }
+        if let v = p["hotkey"], HotKeyChoice.all.contains(where: { $0.id == v }) { hotKey = v }
+        save()
+        for s in servers where listState[s.id] == nil { refreshShares(s) }
+        reconnectSoon(2)
+        log.notice("Réglages importés : \(x.servers.count) serveur(s), \(x.groups.count) groupe(s)")
+    }
+
     // MARK: Historique et santé
 
     func record(_ kind: HistoryEvent.Kind, _ s: Server, _ share: String?) {

@@ -194,4 +194,46 @@ final class ShareListTests: XCTestCase {
         XCTAssertEqual(serverHealth(reachable: nil, wanted: 1, mountedWanted: 1, recentDrops: 0), .good)
         XCTAssertEqual(serverHealth(reachable: true, wanted: 0, mountedWanted: 0, recentDrops: 0), .good)
     }
+
+    // MARK: Groupes, export et import
+
+    func testFindGroupAndUniqueMembers() {
+        let g = ShareGroup(name: "Studio ", members: [])
+        XCTAssertEqual(findGroup("studio", in: [g])?.id, g.id)
+        XCTAssertNil(findGroup("Maison", in: [g]))
+        let a = Wanted(server: "nas", share: "Musique"), b = Wanted(server: "nas", share: "musique")
+        XCTAssertEqual(uniqueMembers([a, b, Wanted(server: "nas", share: "Photos")]).count, 2)
+    }
+
+    func testExportRoundTrip() throws {
+        let x = SettingsExport(servers: [Server(name: "NAS", host: "nas.local", manual: true, mac: "00:11:22:33:44:55", wake: true)],
+                               wanted: [Wanted(server: "nas.local", share: "Docs")],
+                               groups: [ShareGroup(name: "Travail", members: [Wanted(server: "nas.local", share: "Docs")])],
+                               networks: [NetworkPlace(routerMAC: "aa:bb:cc:dd:ee:ff", name: "Maison")],
+                               preferences: ["auto": "1"])
+        let y = try SettingsExport.decode(x.encoded())
+        XCTAssertEqual(y.servers, x.servers)
+        XCTAssertEqual(y.groups, x.groups)
+        XCTAssertEqual(y.networks, x.networks)
+        XCTAssertEqual(y.preferences, ["auto": "1"])
+    }
+
+    func testImportRejectsOtherFiles() {
+        XCTAssertThrowsError(try SettingsExport.decode(#"{"hello":1}"#.data(using: .utf8)!))
+        var x = SettingsExport(servers: [], wanted: [], groups: [], networks: [], preferences: [:])
+        x.format = 99
+        XCTAssertThrowsError(try SettingsExport.decode(x.encoded())) { e in
+            XCTAssertEqual(e as? SettingsExport.ImportError, .newerFormat(99))
+        }
+    }
+
+    func testMergeServers() {
+        let cur = [Server(name: "NAS", host: "nas.local", manual: false)]
+        let inc = [Server(name: "NAS bis", host: "NAS.local", manual: true, mac: "00:11:22:33:44:55"),
+                   Server(name: "Autre", host: "autre.local", manual: true)]
+        let m = mergeServers(cur, inc)
+        XCTAssertEqual(m.count, 2)
+        XCTAssertEqual(m[0].name, "NAS")
+        XCTAssertEqual(m[0].mac, "00:11:22:33:44:55")
+    }
 }

@@ -2,6 +2,7 @@
 
 import SwiftUI
 import AppKit
+import RebrancheCore
 
 /// Gère les fenêtres. Pendant qu'une fenêtre est ouverte, l'app apparaît dans le Dock ;
 /// quand toutes sont fermées, elle retourne discrètement dans la barre des menus.
@@ -12,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let updates = Updates()
     private var windows: [String: NSWindow] = [:]
     private var atLogin = false
+    private var hotKey: HotKey?
+    static weak var shared: AppDelegate?
 
     override init() {
         super.init()
@@ -19,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         actions.openAbout = { [weak self] in self?.showAbout() }
         actions.checkForUpdates = { [weak self] in self?.updates.checkNow() }
         actions.openHistory = { [weak self] in self?.showHistory() }
+        AppDelegate.shared = self
     }
 
     func applicationWillFinishLaunching(_ n: Notification) {
@@ -33,7 +37,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         if Store.demo { startDemo(); return }
+        let hk = HotKey { [weak self] in self?.toggleMain() }
+        hk.set(store.hotKey)
+        store.onHotKeyChange = { [weak hk] id in hk?.set(id) }
+        hotKey = hk
         if !atLogin { showMain() }
+    }
+
+    /// Raccourci clavier : ouvre la fenêtre, ou la ferme si elle est déjà devant.
+    func toggleMain() {
+        if let w = windows["main"], w.isVisible, w.isKeyWindow, NSApp.isActive { w.performClose(nil); return }
+        showMain()
+    }
+
+    // MARK: Commandes rebranche:// (app Raccourcis, Terminal, autres apps)
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for u in urls { handle(u) }
+    }
+
+    /// rebranche://connect-all · disconnect-all · open · history
+    /// rebranche://connect-group?name=Studio · disconnect-group?name=Studio
+    func handle(_ url: URL) {
+        guard url.scheme?.lowercased() == "rebranche", !Store.demo else { return }
+        let cmd = (url.host ?? url.path).trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        let name = URLComponents(url: url, resolvingAgainstBaseURL: false)?
+            .queryItems?.first(where: { $0.name == "name" })?.value ?? ""
+        log.notice("Commande reçue : \(cmd, privacy: .public) \(name, privacy: .public)")
+        switch cmd {
+        case "connect-all": store.connectAllWanted()
+        case "disconnect-all": store.disconnectAll()
+        case "open": showMain()
+        case "history": showHistory()
+        case "connect-group", "disconnect-group":
+            guard let g = findGroup(name, in: store.groups) else {
+                Notifier.post(String(localized: "Groupe introuvable"),
+                              String(localized: "Aucun groupe ne s'appelle « \(name) »."))
+                return
+            }
+            if cmd == "connect-group" { store.connectGroup(g) } else { store.disconnectGroup(g) }
+        default:
+            log.error("Commande inconnue : \(cmd, privacy: .public)")
+        }
     }
 
     // MARK: Mode démo (captures d'écran et GIF)
