@@ -55,13 +55,15 @@ It was born in [MAP2.NET](https://www.map2.net/), an independent home lab in Sag
 - macOS 14 Sonoma or later
 - An SMB file server on your local network
 
-## Install
+## Install — first launch
 
-1. Download the `.dmg` file from the [latest release](https://github.com/djmapmusic/rebranche/releases/latest).
-2. Open it and drag **Rebranche** to **Applications**.
-3. Open Rebranche. Allow **Local Network** access when macOS asks — without it, Rebranche can't find any server.
+Rebranche is not notarized by Apple yet. On first launch, macOS shows a warning: this is expected, and you only need to do this once.
 
-> **Not yet notarized by Apple.** The first time, macOS may refuse to open it. Go to **System Settings → Privacy & Security** and click **Open Anyway**. This step will go away once releases are notarized.
+1. Download the `.dmg` file from the [latest release](https://github.com/djmapmusic/rebranche/releases/latest), open it and drag Rebranche into **Applications**.
+2. Open Rebranche. macOS blocks it: click **Done**, then go to **System Settings → Privacy & Security**. Scroll down to Rebranche, click **Open Anyway** and confirm with your password or Touch ID.
+3. When macOS asks for **Local Network** access, click **Allow**. Otherwise it won't find any server.
+
+More details: [map2.net/rebranche.html](https://www.map2.net/rebranche.html#installation)
 
 ## Privacy
 
@@ -102,7 +104,13 @@ Free and open source under the [MIT License](LICENSE). © 2026 djmapmusic.
 
 **Rebranché** est une petite application gratuite pour Mac, née dans le labo [MAP2.NET](https://www.map2.net/) au Saguenay. Elle trouve les serveurs de fichiers de ton réseau, te laisse choisir les dossiers à connecter et s'occupe du reste : après la veille, quand le Wi-Fi change ou quand un NAS redémarre, tes dossiers reviennent tout seuls. Pas de compte, pas de pub, rien qui sort de ton réseau.
 
-**Installation :** télécharge le fichier `.dmg` dans la [dernière version](https://github.com/djmapmusic/rebranche/releases/latest), glisse l'app dans Applications, puis autorise l'accès au réseau local. L'app n'est pas encore notarisée par Apple : au premier lancement, va dans **Réglages Système → Confidentialité et sécurité** et clique **Ouvrir quand même**.
+**Premier lancement :** Rebranché n'est pas encore signée par Apple. Au premier lancement, macOS affiche un avertissement : c'est normal, et ça se règle une seule fois.
+
+1. Télécharge le fichier `.dmg` de la [dernière version](https://github.com/djmapmusic/rebranche/releases/latest), ouvre-le et glisse Rebranché dans **Applications**.
+2. Ouvre Rebranché. macOS la bloque : clique **Terminé**, puis va dans **Réglages Système → Confidentialité et sécurité**. Descends jusqu'à Rebranché, clique **Ouvrir quand même** et confirme avec ton mot de passe ou Touch ID.
+3. Quand macOS demande l'accès au **réseau local**, clique **Autoriser**. Sinon, elle ne trouvera aucun serveur.
+
+Plus de détails : [map2.net/rebranche.html](https://www.map2.net/rebranche.html#installation)
 
 Il faut un Mac à puce Apple sous macOS 14 ou plus récent.
 
@@ -110,6 +118,6 @@ Il faut un Mac à puce Apple sous macOS 14 ou plus récent.
 
 **Rebranché** es una pequeña app gratuita para Mac, nacida en el laboratorio [MAP2.NET](https://www.map2.net/). Encuentra los servidores de archivos de tu red, te deja elegir las carpetas que quieres conectar y las mantiene conectadas: después del reposo, cuando cambia la red o cuando un NAS se reinicia. Sin cuenta, sin anuncios, nada sale de tu red.
 
-**Instalación:** descarga el archivo `.dmg` de la [última versión](https://github.com/djmapmusic/rebranche/releases/latest), arrastra la app a Aplicaciones y permite el acceso a la red local. La app aún no está notarizada por Apple: la primera vez, ve a **Ajustes del Sistema → Privacidad y seguridad** y haz clic en **Abrir igualmente**.
+**Instalación:** descarga el archivo `.dmg` de la [última versión](https://github.com/djmapmusic/rebranche/releases/latest), arrastra la app a Aplicaciones y permite el acceso a la red local. La app aún no está notarizada por Apple: la primera vez, ve a **Ajustes del Sistema → Privacidad y seguridad** y haz clic en **Abrir igualmente**. Más detalles (en francés e inglés): [map2.net/rebranche.html](https://www.map2.net/rebranche.html#installation)
 
 Requiere un Mac con chip Apple y macOS 14 o posterior.
