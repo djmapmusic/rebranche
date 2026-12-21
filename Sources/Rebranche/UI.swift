@@ -164,6 +164,14 @@ struct ServerSection: View {
                 Menu {
                     Button("Actualiser la liste") { s.refreshShares(server) }
                     Button("S'identifier dans le Finder…") { s.login(server) }
+                    Divider()
+                    if server.mac != nil {
+                        Toggle("Réveiller au besoin (Wake-on-LAN)", isOn: Binding(
+                            get: { server.wake == true }, set: { s.setWake(server, $0) }))
+                        Button("Réveiller maintenant") { s.wake(server) }
+                    } else {
+                        Text("Réveil : adresse matérielle pas encore connue")
+                    }
                     if server.manual || state == .unreachable {
                         Divider()
                         Button("Retirer ce serveur", role: .destructive) { s.removeServer(server) }
@@ -184,7 +192,11 @@ struct ServerSection: View {
                             Button("S'identifier…") { s.login(server) }.controlSize(.small)
                         }
                     case .unreachable:
-                        Text("Serveur injoignable pour l'instant").font(.caption).foregroundStyle(.secondary)
+                        if let t = s.wokeAt[server.id], Date().timeIntervalSince(t) < 180 {
+                            Text("Signal de réveil envoyé, en attente du serveur…").font(.caption).foregroundStyle(Color.rebranche)
+                        } else {
+                            Text("Serveur injoignable pour l'instant").font(.caption).foregroundStyle(.secondary)
+                        }
                     case .error(let m):
                         Text(verbatim: m).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     default: EmptyView()

@@ -123,8 +123,41 @@ private struct ReconnectSettings: View {
             }
             Text("Démonter un serveur muet évite que le Finder se fige. Le partage revient dès que le serveur répond.")
                 .font(.caption).foregroundStyle(.secondary)
+
+            Section("Réseaux") {
+                Toggle("Reconnecter seulement sur mes réseaux", isOn: $s.onlyKnownNetworks)
+                    .disabled(!s.autoReconnect)
+                Text("Ailleurs (café, travail, hôtel…), Rebranché n'essaie pas de joindre tes serveurs. Un réseau est reconnu par son routeur, en Wi-Fi comme par câble.")
+                    .font(.caption).foregroundStyle(.secondary)
+                if s.onlyKnownNetworks {
+                    ForEach(s.knownNetworks) { n in
+                        HStack {
+                            Image(systemName: n.routerMAC == s.network.routerMAC ? "house.fill" : "house")
+                                .foregroundStyle(n.routerMAC == s.network.routerMAC ? Color.rebranche : .secondary)
+                            Text(verbatim: n.name)
+                            if n.routerMAC == s.network.routerMAC {
+                                Text("(réseau actuel)").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button { s.removeNetwork(n) } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel(Text("Retirer ce réseau"))
+                        }
+                    }
+                    if !s.currentNetworkKnown {
+                        HStack {
+                            Text("Réseau actuel : inconnu").foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Ajouter ce réseau") { s.addCurrentNetwork() }
+                                .disabled(s.network.routerMAC == nil)
+                        }
+                    }
+                    Toggle("Aussi quand un VPN est actif", isOn: $s.allowVPN)
+                }
+            }
         }
         .formStyle(.grouped)
+        .task { await s.updateNetwork() }
     }
 }
 

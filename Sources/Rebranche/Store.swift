@@ -30,6 +30,25 @@ final class Store: ObservableObject {
     @Published var staleChecks: Int { didSet { defaults.set(staleChecks, forKey: "staleChecks") } }
     @Published var notifyDisconnect: Bool { didSet { defaults.set(notifyDisconnect, forKey: "notifyOff"); if notifyDisconnect { Notifier.requestAuthorization() } } }
     @Published var notifyReconnect: Bool { didSet { defaults.set(notifyReconnect, forKey: "notifyOn"); if notifyReconnect { Notifier.requestAuthorization() } } }
+    /// Reconnecter seulement sur les réseaux connus (reconnus par leur routeur).
+    @Published var onlyKnownNetworks: Bool { didSet { defaults.set(onlyKnownNetworks, forKey: "onlyKnown"); onlyKnownChanged() } }
+    /// … ou quand un VPN est actif.
+    @Published var allowVPN: Bool { didSet { defaults.set(allowVPN, forKey: "allowVPN"); reconnectSoon(1) } }
+    @Published var knownNetworks: [NetworkPlace] = []
+    /// Le réseau où se trouve le Mac en ce moment.
+    @Published var network = CurrentNetwork(routerIP: nil, routerMAC: nil, vpnActive: false)
+    /// Dernier signal de réveil envoyé, par serveur.
+    @Published var wokeAt: [String: Date] = [:]
+
+    /// La reconnexion automatique est-elle permise ici ?
+    var networkAllowed: Bool {
+        reconnectAllowed(onlyKnown: onlyKnownNetworks, known: knownNetworks, currentRouterMAC: network.routerMAC,
+                         vpnActive: network.vpnActive, allowVPN: allowVPN)
+    }
+    var currentNetworkKnown: Bool {
+        guard let m = network.routerMAC else { return false }
+        return knownNetworks.contains { $0.routerMAC == m }
+    }
 
     /// Partages gérés par Rebranché qui ne sont pas connectés en ce moment.
     var pendingCount: Int {
@@ -65,6 +84,9 @@ final class Store: ObservableObject {
         staleChecks = defaults.object(forKey: "staleChecks") as? Int ?? 2
         notifyDisconnect = defaults.bool(forKey: "notifyOff")
         notifyReconnect = defaults.bool(forKey: "notifyOn")
+        onlyKnownNetworks = defaults.bool(forKey: "onlyKnown")
+        allowVPN = defaults.object(forKey: "allowVPN") as? Bool ?? true
+        if let d = defaults.data(forKey: "networks"), let n = try? JSONDecoder().decode([NetworkPlace].self, from: d) { knownNetworks = n }
         if let d = defaults.data(forKey: "servers"), let s = try? JSONDecoder().decode([Server].self, from: d) { servers = s }
         if let d = defaults.data(forKey: "wanted"), let w = try? JSONDecoder().decode(Set<Wanted>.self, from: d) { wanted = w }
         if let d = defaults.data(forKey: "shares"), let s = try? JSONDecoder().decode([String: [String]].self, from: d) { shares = s }
@@ -72,6 +94,7 @@ final class Store: ObservableObject {
 
         if Store.demo { setupDemo(); return }
 
+        Task { await updateNetwork() }
         refreshMounted()
 
         discovery.onFound = { [weak self] name, host in self?.found(name: name, host: host) }
@@ -133,6 +156,7 @@ final class Store: ObservableObject {
         defaults.set(try? JSONEncoder().encode(wanted), forKey: "wanted")
         defaults.set(try? JSONEncoder().encode(shares), forKey: "shares")
         defaults.set(Array(collapsed), forKey: "collapsed")
+        defaults.set(try? JSONEncoder().encode(knownNetworks), forKey: "networks")
     }
 
     // MARK: Serveurs
@@ -202,8 +226,17 @@ final class Store: ObservableObject {
             var r = listShares(host: host, user: user)
             if case .failed(.needsLogin) = r, user != nil { r = listShares(host: host, user: nil) } // essai invité
             let result = r
+            // Serveur joignable : on note son adresse matérielle (pour pouvoir le réveiller plus tard).
+            var mac: String?
+            switch r { case .ok, .failed(.needsLogin): mac = hardwareAddress(ofServer: host); default: break }
+            let learned = mac
             await MainActor.run {
                 self.addAliases(s, ips)
+                if let m = learned, let i = self.servers.firstIndex(where: { $0.id == s.id }), self.servers[i].mac != m {
+                    self.servers[i].mac = m
+                    self.save()
+                    log.info("Adresse matérielle de \(s.name, privacy: .public) : \(m, privacy: .public)")
+                }
                 switch result {
                 case .ok(let names):
                     self.shares[s.id] = names
@@ -373,13 +406,85 @@ final class Store: ObservableObject {
         refreshMounted()
         checkStaleMounts()
         guard autoReconnect else { return }
+        if Store.demo { reconnectWanted(); return }
+        Task {
+            await updateNetwork()
+            reconnectWanted()
+        }
+    }
+
+    private func reconnectWanted() {
+        guard Store.demo || networkAllowed else {
+            if !wanted.isEmpty { log.info("Réseau non reconnu : pas de reconnexion automatique ici") }
+            return
+        }
         for w in wanted where !busy.contains(w.key) {
             guard let s = servers.first(where: { $0.id == w.server }), mountedShare(s, w.share) == nil else { continue }
             busy.insert(w.key)                       // réservé tout de suite : pas de double tentative
             Task {
                 let ok = Store.demo ? !demoOffline.contains(s.id) : await isReachable(s.host)
                 busy.remove(w.key)
-                if ok { await connect(s, w.share, interactive: false) }
+                if ok { await connect(s, w.share, interactive: false) } else { wakeIfNeeded(s) }
+            }
+        }
+    }
+
+    // MARK: Réseau actuel et réveil des serveurs (Wake-on-LAN)
+
+    func updateNetwork() async {
+        guard !Store.demo else { return }
+        let n = await Task.detached { detectCurrentNetwork() }.value
+        if n != network {
+            log.info("Réseau : routeur \(n.routerIP ?? "?", privacy: .public) \(n.routerMAC ?? "?", privacy: .public), VPN \(n.vpnActive ? "oui" : "non", privacy: .public)")
+            network = n
+        }
+    }
+
+    /// Ajoute le réseau actuel aux réseaux connus.
+    func addCurrentNetwork() {
+        guard let m = network.routerMAC, !currentNetworkKnown else { return }
+        let name = String(localized: "Réseau du routeur \(network.routerIP ?? m)")
+        knownNetworks.append(NetworkPlace(routerMAC: m, name: name))
+        save()
+        reconnectSoon(1)
+    }
+
+    func removeNetwork(_ n: NetworkPlace) {
+        knownNetworks.removeAll { $0.id == n.id }
+        save()
+    }
+
+    private func onlyKnownChanged() {
+        // Première activation : le réseau actuel devient le réseau « maison ».
+        if onlyKnownNetworks && knownNetworks.isEmpty { addCurrentNetwork() }
+        reconnectSoon(1)
+    }
+
+    func setWake(_ s: Server, _ on: Bool) {
+        guard let i = servers.firstIndex(where: { $0.id == s.id }) else { return }
+        servers[i].wake = on
+        save()
+    }
+
+    /// Réveil automatique : au plus une fois toutes les 2 minutes par serveur.
+    private func wakeIfNeeded(_ s: Server) {
+        guard !Store.demo, s.wake == true, s.mac != nil else { return }
+        if let last = wokeAt[s.id], Date().timeIntervalSince(last) < 120 { return }
+        wake(s)
+    }
+
+    /// Envoie le signal de réveil, puis réessaie de se connecter un peu plus tard.
+    func wake(_ s: Server) {
+        guard !Store.demo, let mac = s.mac else { return }
+        wokeAt[s.id] = Date()
+        Task.detached {
+            let ok = sendWakeOnLAN(mac: mac)
+            log.notice("Réveil de \(s.name, privacy: .public) (\(mac, privacy: .public)) : \(ok ? "signal envoyé" : "échec", privacy: .public)")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in
+            MainActor.assumeIsolated {
+                self?.refreshShares(s)
+                self?.reconnectTick()
             }
         }
     }

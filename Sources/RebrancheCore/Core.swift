@@ -41,9 +41,11 @@ public struct Server: Codable, Identifiable, Hashable, Sendable {
     public var name: String      // nom affiché
     public var host: String      // nom d'hôte ou IP utilisé pour se connecter
     public var manual: Bool      // ajouté à la main (sinon découvert par Bonjour)
+    public var mac: String?      // adresse matérielle (pour le réveil Wake-on-LAN), apprise toute seule
+    public var wake: Bool?       // réveiller ce serveur au besoin (Wake-on-LAN)
     public var id: String { normHost(host) }
-    public init(name: String, host: String, manual: Bool) {
-        self.name = name; self.host = host; self.manual = manual
+    public init(name: String, host: String, manual: Bool, mac: String? = nil, wake: Bool? = nil) {
+        self.name = name; self.host = host; self.manual = manual; self.mac = mac; self.wake = wake
     }
 }
 
@@ -179,4 +181,75 @@ public func classifySmbutilFailure(_ output: String) -> ListFailure {
     let last = output.split(separator: "\n").last.map(String.init)?
         .trimmingCharacters(in: .whitespaces) ?? ""
     return .other(last.isEmpty ? "Erreur inconnue" : last)
+}
+
+
+// MARK: - Réseau local : adresses matérielles, Wake-on-LAN, réseaux connus
+
+/// « 0:11:32:a:bb:cc », « 00-11-32-0A-BB-CC » → 6 octets. nil si ce n'est pas une adresse valide.
+public func parseMAC(_ s: String) -> [UInt8]? {
+    let parts = s.trimmingCharacters(in: .whitespaces).split(whereSeparator: { $0 == ":" || $0 == "-" })
+    guard parts.count == 6 else { return nil }
+    var out: [UInt8] = []
+    for p in parts {
+        guard (1...2).contains(p.count), let b = UInt8(p, radix: 16) else { return nil }
+        out.append(b)
+    }
+    if out.allSatisfy({ $0 == 0 }) || out.allSatisfy({ $0 == 0xFF }) { return nil }
+    return out
+}
+
+/// 6 octets → « 00:11:32:0a:bb:cc ».
+public func formatMAC(_ b: [UInt8]) -> String {
+    b.map { String(format: "%02x", $0) }.joined(separator: ":")
+}
+
+/// Adresse normalisée (« 00:11:32:0a:bb:cc »), ou nil.
+public func normalizeMAC(_ s: String) -> String? { parseMAC(s).map(formatMAC) }
+
+/// Paquet magique Wake-on-LAN : 6 × 0xFF puis l'adresse matérielle répétée 16 fois (102 octets).
+public func magicPacket(mac: [UInt8]) -> [UInt8] {
+    precondition(mac.count == 6)
+    return [UInt8](repeating: 0xFF, count: 6) + Array([[UInt8]](repeating: mac, count: 16).joined())
+}
+
+/// Sortie de « arp -n 192.168.1.20 » → adresse matérielle normalisée (nil si inconnue ou incomplète).
+public func parseArpOutput(_ out: String) -> String? {
+    for line in out.split(separator: "\n") {
+        guard let at = line.range(of: " at ") else { continue }
+        let rest = line[at.upperBound...]
+        let token = rest.split(separator: " ").first.map(String.init) ?? ""
+        if let m = normalizeMAC(token) { return m }
+    }
+    return nil
+}
+
+/// Sortie de « route -n get default » → adresse IP de la passerelle (le routeur).
+public func parseDefaultGateway(_ out: String) -> String? {
+    for line in out.split(separator: "\n") {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("gateway:") {
+            let v = t.dropFirst("gateway:".count).trimmingCharacters(in: .whitespaces)
+            return v.isEmpty ? nil : v
+        }
+    }
+    return nil
+}
+
+/// Un réseau connu, reconnu par l'adresse matérielle de son routeur (aucune permission requise,
+/// fonctionne en Wi-Fi comme par câble).
+public struct NetworkPlace: Codable, Hashable, Identifiable, Sendable {
+    public var routerMAC: String
+    public var name: String
+    public var id: String { routerMAC }
+    public init(routerMAC: String, name: String) { self.routerMAC = routerMAC; self.name = name }
+}
+
+/// La reconnexion automatique est-elle permise sur le réseau actuel ?
+public func reconnectAllowed(onlyKnown: Bool, known: [NetworkPlace], currentRouterMAC: String?,
+                             vpnActive: Bool, allowVPN: Bool) -> Bool {
+    guard onlyKnown else { return true }
+    if vpnActive && allowVPN { return true }
+    guard let cur = currentRouterMAC else { return false }
+    return known.contains { $0.routerMAC == cur }
 }

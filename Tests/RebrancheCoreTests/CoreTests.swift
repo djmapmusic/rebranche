@@ -117,4 +117,51 @@ final class ShareListTests: XCTestCase {
         XCTAssertEqual(classifySmbutilFailure("smbutil: Host is down"), .unreachable)
         XCTAssertEqual(classifySmbutilFailure("smbutil: something odd\n"), .other("smbutil: something odd"))
     }
+
+    // MARK: Réseau local
+
+    func testParseMAC() {
+        XCTAssertEqual(parseMAC("0:11:32:a:bb:cc"), [0x00, 0x11, 0x32, 0x0a, 0xbb, 0xcc])
+        XCTAssertEqual(normalizeMAC("00-11-32-0A-BB-CC"), "00:11:32:0a:bb:cc")
+        XCTAssertNil(parseMAC("00:11:32:0a:bb"))          // 5 octets
+        XCTAssertNil(parseMAC("00:11:32:0a:bb:zz"))
+        XCTAssertNil(parseMAC("ff:ff:ff:ff:ff:ff"))       // diffusion, pas un appareil
+        XCTAssertNil(parseMAC("(incomplete)"))
+    }
+
+    func testMagicPacket() {
+        let mac: [UInt8] = [0x00, 0x11, 0x32, 0x0a, 0xbb, 0xcc]
+        let p = magicPacket(mac: mac)
+        XCTAssertEqual(p.count, 102)
+        XCTAssertEqual(Array(p[0..<6]), [UInt8](repeating: 0xFF, count: 6))
+        XCTAssertEqual(Array(p[6..<12]), mac)
+        XCTAssertEqual(Array(p[96..<102]), mac)
+    }
+
+    func testParseArp() {
+        XCTAssertEqual(parseArpOutput("? (192.168.1.20) at 0:11:32:a:bb:cc on en0 ifscope [ethernet]\n"), "00:11:32:0a:bb:cc")
+        XCTAssertNil(parseArpOutput("? (192.168.1.21) at (incomplete) on en0 ifscope [ethernet]"))
+        XCTAssertNil(parseArpOutput("192.168.1.99 (192.168.1.99) -- no entry"))
+    }
+
+    func testParseGateway() {
+        let out = "   route to: default\ndestination: default\n       mask: default\n    gateway: 192.168.1.1\n  interface: en0\n"
+        XCTAssertEqual(parseDefaultGateway(out), "192.168.1.1")
+        XCTAssertNil(parseDefaultGateway("route: writing to routing socket: not in table"))
+    }
+
+    func testReconnectAllowed() {
+        let home = NetworkPlace(routerMAC: "00:11:22:33:44:55", name: "Maison")
+        XCTAssertTrue(reconnectAllowed(onlyKnown: false, known: [], currentRouterMAC: nil, vpnActive: false, allowVPN: false))
+        XCTAssertTrue(reconnectAllowed(onlyKnown: true, known: [home], currentRouterMAC: "00:11:22:33:44:55", vpnActive: false, allowVPN: false))
+        XCTAssertFalse(reconnectAllowed(onlyKnown: true, known: [home], currentRouterMAC: "aa:bb:cc:dd:ee:ff", vpnActive: false, allowVPN: false))
+        XCTAssertTrue(reconnectAllowed(onlyKnown: true, known: [home], currentRouterMAC: "aa:bb:cc:dd:ee:ff", vpnActive: true, allowVPN: true))
+        XCTAssertFalse(reconnectAllowed(onlyKnown: true, known: [home], currentRouterMAC: nil, vpnActive: true, allowVPN: false))
+    }
+
+    func testServerDecodesWithoutNewFields() throws {
+        let old = #"{"name":"NAS","host":"nas.local","manual":false}"#.data(using: .utf8)!
+        let s = try JSONDecoder().decode(Server.self, from: old)
+        XCTAssertNil(s.mac); XCTAssertNil(s.wake)
+    }
 }
