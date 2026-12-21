@@ -21,6 +21,7 @@ enum AppLanguage: String, CaseIterable, Identifiable {
 
     /// Langue choisie pour Rebranché seulement (sans toucher à celle du Mac).
     static var current: AppLanguage {
+        if Store.demo { return .automatic }
         let domain = UserDefaults.standard.persistentDomain(forName: Bundle.main.bundleIdentifier ?? "") ?? [:]
         guard let langs = domain["AppleLanguages"] as? [String], let first = langs.first else { return .automatic }
         return AppLanguage(rawValue: String(first.prefix(2))) ?? .automatic

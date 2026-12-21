@@ -20,6 +20,10 @@ Rebranche is a small, free macOS menu bar app. It finds the SMB file servers on 
 
 It was born in [MAP2.NET](https://www.map2.net/), an independent home lab in Saguenay, Quebec, to keep our own servers connected. No account, no ads, nothing leaves your network.
 
+<p align="center">
+  <img src="Assets/demo.gif" width="380" alt="Rebranche in action: tick two shares, connect them; the NAS goes offline and Rebranche reconnects them on its own">
+</p>
+
 ## Features
 
 - **Finds your servers** automatically (Bonjour), or add one by name or IP address.
@@ -31,6 +35,19 @@ It was born in [MAP2.NET](https://www.map2.net/), an independent home lab in Sag
 - **Notifications** (optional) when a share disconnects or reconnects.
 - **Discreet**: a menu bar icon, with an orange dot while a share is waiting to reconnect, and a full window when you open the app.
 - English, French and Spanish.
+
+## Screenshots
+
+<p align="center">
+  <img src="Assets/screenshot-main.png" width="380" alt="Main window: connected shares and the servers found on the network">
+  &nbsp;
+  <img src="Assets/screenshot-about.png" width="340" alt="About window">
+</p>
+<p align="center">
+  <img src="Assets/screenshot-settings.png" width="414" alt="General settings: language, open at login, hide shares">
+</p>
+
+<sub>Screenshots and animation use demo mode: the servers and shares shown are made up.</sub>
 
 ## Requirements
 
@@ -66,6 +83,7 @@ Requires Xcode (for the Swift toolchain).
 - `Sources/Rebranche` — the app: system access (NetFS, Bonjour, Keychain), state, SwiftUI interface, settings.
 - `Tests/RebrancheCoreTests` — unit tests.
 - `Tools/translations.py` — every translated string (French is the source language).
+- Demo mode (made-up servers, no network access, nothing saved) for screenshots: `Rebranche.app/Contents/MacOS/Rebranche --demo`. `--demo-shots <folder>` saves the windows as PNG, `--demo-gif <folder>` records the animation frames; `Tools/DemoMedia.swift` rounds the corners and builds the GIF.
 - Open `Package.swift` in Xcode to work on the project.
 
 Logs: open Console.app and filter on `io.github.djmapmusic.rebranche`, or use **Settings → Advanced → Export log**.

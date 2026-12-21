@@ -44,7 +44,13 @@ final class Store: ObservableObject {
     /// Nombre de vérifications consécutives où un serveur avec des partages montés ne répondait plus.
     private var silentCount: [String: Int] = [:]
 
-    private let defaults = UserDefaults.standard
+    /// Mode démo (option de lancement --demo) : serveurs et partages inventés, aucun accès au réseau,
+    /// rien d'enregistré. Sert aux captures d'écran et au GIF de présentation.
+    nonisolated static let demo = ProcessInfo.processInfo.arguments.contains("--demo")
+    /// Serveurs « hors ligne » en mode démo.
+    var demoOffline: Set<String> = []
+
+    private let defaults = Store.demo ? (UserDefaults(suiteName: "io.github.djmapmusic.rebranche.demo") ?? .standard) : .standard
     private let discovery = Discovery()
     private let pathMonitor = NWPathMonitor()
     private var timers: [Timer] = []
@@ -52,7 +58,7 @@ final class Store: ObservableObject {
     private var pendingReconnect: DispatchWorkItem?
 
     init() {
-        Store.migrateFromMesPartages(defaults)
+        if !Store.demo { Store.migrateFromMesPartages(defaults) }
         hideFromDesktop = defaults.object(forKey: "hide") as? Bool ?? true
         autoReconnect = defaults.object(forKey: "auto") as? Bool ?? true
         checkInterval = defaults.object(forKey: "interval") as? Int ?? 1
@@ -63,6 +69,8 @@ final class Store: ObservableObject {
         if let d = defaults.data(forKey: "wanted"), let w = try? JSONDecoder().decode(Set<Wanted>.self, from: d) { wanted = w }
         if let d = defaults.data(forKey: "shares"), let s = try? JSONDecoder().decode([String: [String]].self, from: d) { shares = s }
         if let c = defaults.array(forKey: "collapsed") as? [String] { collapsed = Set(c) }
+
+        if Store.demo { setupDemo(); return }
 
         refreshMounted()
 
@@ -120,6 +128,7 @@ final class Store: ObservableObject {
     }
 
     private func save() {
+        guard !Store.demo else { return }
         defaults.set(try? JSONEncoder().encode(servers), forKey: "servers")
         defaults.set(try? JSONEncoder().encode(wanted), forKey: "wanted")
         defaults.set(try? JSONEncoder().encode(shares), forKey: "shares")
@@ -175,6 +184,7 @@ final class Store: ObservableObject {
 
     func refreshAll() {
         message = nil
+        if Store.demo { reconnectTick(); return }
         discovery.restart()
         for s in servers { refreshShares(s) }
         refreshMounted()
@@ -182,6 +192,7 @@ final class Store: ObservableObject {
     }
 
     func refreshShares(_ s: Server) {
+        if Store.demo { listState[s.id] = demoOffline.contains(s.id) ? .unreachable : .ok; return }
         if listState[s.id] == .loading { return }
         listState[s.id] = .loading
         let host = s.host
@@ -211,6 +222,7 @@ final class Store: ObservableObject {
     /// Ouvre le serveur dans le Finder : macOS affiche sa fenêtre d'identification
     /// (cocher « Mémoriser ce mot de passe dans mon trousseau »). Ensuite on réessaie.
     func login(_ s: Server) {
+        if Store.demo { return }
         if let url = URL(string: "smb://" + urlHost(s.host)) { NSWorkspace.shared.open(url) }
         message = String(localized: "Identifie-toi dans la fenêtre du Finder (coche « Mémoriser dans le trousseau »), puis clique sur ↻.")
     }
@@ -235,6 +247,7 @@ final class Store: ObservableObject {
     // MARK: Montages
 
     func refreshMounted() {
+        if Store.demo { return }
         let m = currentSMBMounts()
         guard m != mounted else { return }
         // Un partage géré par Rebranché vient de disparaître sans qu'on l'ait demandé ?
@@ -285,6 +298,7 @@ final class Store: ObservableObject {
         guard !busy.contains(k) else { return }
         busy.insert(k)
         defer { busy.remove(k) }
+        if Store.demo { await demoConnect(s, share); return }
         refreshMounted()
         if mountedShare(s, share) != nil {          // déjà monté (peut-être par le Finder, sous un autre nom)
             wanted.insert(Wanted(server: s.id, share: share)); save()
@@ -309,6 +323,7 @@ final class Store: ObservableObject {
     }
 
     func open(_ m: MountedShare) {
+        if Store.demo { return }
         NSWorkspace.shared.open(URL(fileURLWithPath: m.path))
     }
 
@@ -319,6 +334,7 @@ final class Store: ObservableObject {
             wanted = wanted.filter { $0.key != k }
             save()
         }
+        if Store.demo { mounted.removeAll { $0 == m }; return }
         let path = m.path
         Task.detached {
             var err: String?
@@ -361,7 +377,7 @@ final class Store: ObservableObject {
             guard let s = servers.first(where: { $0.id == w.server }), mountedShare(s, w.share) == nil else { continue }
             busy.insert(w.key)                       // réservé tout de suite : pas de double tentative
             Task {
-                let ok = await isReachable(s.host)
+                let ok = Store.demo ? !demoOffline.contains(s.id) : await isReachable(s.host)
                 busy.remove(w.key)
                 if ok { await connect(s, w.share, interactive: false) }
             }
@@ -372,6 +388,7 @@ final class Store: ObservableObject {
     /// pour que le Finder ne fige pas. Il sera remonté tout seul quand le serveur reviendra.
     /// On ne touche qu'aux partages que Rebranché gère (reconnexion automatique).
     private func checkStaleMounts() {
+        if Store.demo { return }
         let ours = mounted.compactMap { m -> (MountedShare, Server)? in
             guard let s = server(for: m), isWanted(s, m.share) else { return nil }
             return (m, s)
@@ -431,7 +448,7 @@ final class Store: ObservableObject {
     func resetAll() {
         servers = []; wanted = []; shares = [:]; listState = [:]; aliases = [:]; selected = []; collapsed = []
         save()
-        discovery.restart()
+        if !Store.demo { discovery.restart() }
         log.notice("Réinitialisation : serveurs et partages oubliés")
     }
 }

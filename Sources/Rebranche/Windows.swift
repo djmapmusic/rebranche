@@ -29,7 +29,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        if Store.demo { startDemo(); return }
         if !atLogin { showMain() }
+    }
+
+    // MARK: Mode démo (captures d'écran et GIF)
+
+    private func startDemo() {
+        showMain()
+        if let dir = demoArgument("--demo-shots") {
+            let out = URL(fileURLWithPath: dir)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                MainActor.assumeIsolated {
+                    if let w = self.windows["main"] { demoSnapshot(w, to: out.appendingPathComponent("main.png")) }
+                    self.showSettings()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated {
+                    if let w = self.windows["settings"] { demoSnapshot(w, to: out.appendingPathComponent("settings.png")) }
+                    self.showAbout()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
+                MainActor.assumeIsolated {
+                    if let w = self.windows["about"] { demoSnapshot(w, to: out.appendingPathComponent("about.png")) }
+                    NSApp.terminate(nil)
+                }
+            }
+        } else if let dir = demoArgument("--demo-gif") {
+            let out = URL(fileURLWithPath: dir)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated {
+                    self.store.runDemoScript()
+                    var i = 0
+                    Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { t in
+                        MainActor.assumeIsolated {
+                            if let w = self.windows["main"] {
+                                demoSnapshot(w, to: out.appendingPathComponent(String(format: "frame-%04d.png", i)))
+                            }
+                            i += 1
+                            if i >= 140 { t.invalidate(); NSApp.terminate(nil) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

@@ -1,0 +1,92 @@
+// Rebranché — mode démo : données inventées pour les captures d'écran et le GIF de présentation.
+// Lancement : Rebranche --demo [--demo-shots <dossier>] [--demo-gif <dossier>] [-AppleLanguages "(en)"]
+// Aucune vraie donnée (serveurs, adresses, comptes) n'est lue ni enregistrée dans ce mode.
+
+import AppKit
+import RebrancheCore
+
+extension Store {
+    /// Langue de l'interface (fr, en, es) pour choisir des noms inventés cohérents.
+    private static var demoLang: String {
+        let l = Bundle.main.preferredLocalizations.first ?? "fr"
+        return ["en", "es"].contains(l) ? l : "fr"
+    }
+
+    func setupDemo() {
+        let names: (home: String, studio: String, homeShares: [String], studioShares: [String])
+        switch Store.demoLang {
+        case "en": names = ("Home-NAS", "Studio-NAS", ["Documents", "Music", "Photos", "Time Machine"], ["Archive", "Projects", "Videos"])
+        case "es": names = ("Casa-NAS", "Estudio-NAS", ["Documentos", "Música", "Fotos", "Time Machine"], ["Archivo", "Proyectos", "Vídeos"])
+        default:   names = ("Maison-NAS", "Studio-NAS", ["Documents", "Musique", "Photos", "Time Machine"], ["Archives", "Projets", "Vidéos"])
+        }
+        let home = Server(name: names.home, host: names.home.lowercased() + ".local", manual: false)
+        let studio = Server(name: names.studio, host: names.studio.lowercased() + ".local", manual: false)
+        servers = [home, studio]
+        shares = [home.id: names.homeShares, studio.id: names.studioShares]
+        listState = [home.id: .ok, studio.id: .ok]
+        mounted = [MountedShare(host: home.host, share: names.homeShares[0], path: "/Volumes/" + names.homeShares[0])]
+        wanted = [Wanted(server: home.id, share: names.homeShares[0])]
+        selected = []; busy = []; message = nil; demoOffline = []
+    }
+
+    /// Connexion simulée : un court délai, puis le partage apparaît comme connecté.
+    func demoConnect(_ s: Server, _ share: String) async {
+        let k = key(s, share)
+        busy.insert(k)
+        try? await Task.sleep(nanoseconds: 900_000_000)
+        busy.remove(k)
+        guard !demoOffline.contains(s.id) else { return }
+        if mountedShare(s, share) == nil {
+            mounted.append(MountedShare(host: s.host, share: share, path: "/Volumes/" + share))
+        }
+        wanted.insert(Wanted(server: s.id, share: share))
+    }
+
+    /// Scénario du GIF : on coche deux dossiers, on connecte, le NAS disparaît, puis revient tout seul.
+    func runDemoScript() {
+        setupDemo()
+        guard let home = servers.first else { return }
+        let picks = Array((shares[home.id] ?? []).dropFirst().prefix(2))
+        func at(_ t: Double, _ f: @escaping @MainActor () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + t) { MainActor.assumeIsolated { f() } }
+        }
+        if picks.count == 2 {
+            at(1.5) { self.toggleSelected(home, picks[0]) }
+            at(2.3) { self.toggleSelected(home, picks[1]) }
+            at(3.5) { self.connectSelected() }
+        }
+        at(7.5) {                                     // le NAS s'éteint : ses partages tombent
+            self.demoOffline.insert(home.id)
+            self.listState[home.id] = .unreachable
+            self.mounted.removeAll { self.server(for: $0)?.id == home.id }
+        }
+        at(10.5) {                                    // il revient : Rebranché reconnecte tout seul
+            self.demoOffline.remove(home.id)
+            self.listState[home.id] = .ok
+            self.reconnectTick()
+        }
+    }
+}
+
+/// Capture d'une fenêtre de l'app par elle-même (aucune permission d'enregistrement d'écran requise),
+/// en haute résolution (Retina, ×2).
+@MainActor
+func demoSnapshot(_ w: NSWindow, to url: URL) {
+    w.makeFirstResponder(nil)
+    guard let view = w.contentView?.superview ?? w.contentView else { return }
+    view.layoutSubtreeIfNeeded()
+    let b = view.bounds
+    guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(b.width * 2), pixelsHigh: Int(b.height * 2),
+                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return }
+    rep.size = b.size
+    view.cacheDisplay(in: b, to: rep)
+    try? rep.representation(using: .png, properties: [:])?.write(to: url)
+}
+
+/// Valeur qui suit une option de lancement (ex. --demo-shots /chemin).
+func demoArgument(_ name: String) -> String? {
+    let a = ProcessInfo.processInfo.arguments
+    guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
+    return a[i + 1]
+}
