@@ -50,7 +50,10 @@ final class Store: ObservableObject {
     @Published var reachable: [String: Bool] = [:]
     /// Partages démontés exprès (serveur muet) : pas besoin de les noter aussi comme « perdus ».
     private var expectedGone: Set<String> = []
-    private var missCount: [String: Int] = [:]
+    /// Échecs de suite, pour le voyant et l'historique.
+    private var healthMisses = SilenceTracker()
+    /// Le Mac est en veille : aucune vérification (macOS se réveille parfois brièvement, sans réseau).
+    private var asleep = false
 
     /// La reconnexion automatique est-elle permise ici ?
     var networkAllowed: Bool {
@@ -73,7 +76,8 @@ final class Store: ObservableObject {
     /// Autres noms d'un même serveur (adresses IP, nom Bonjour…), pour ne pas monter deux fois le même partage.
     private var aliases: [String: Set<String>] = [:]
     /// Nombre de vérifications consécutives où un serveur avec des partages montés ne répondait plus.
-    private var silentCount: [String: Int] = [:]
+    private var staleMisses = SilenceTracker()
+    private var checkingStale: Set<String> = []
 
     /// Mode démo (option de lancement --demo) : serveurs et partages inventés, aucun accès au réseau,
     /// rien d'enregistré. Sert aux captures d'écran et au GIF de présentation.
@@ -126,9 +130,15 @@ final class Store: ObservableObject {
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             Task { @MainActor in
                 log.info("Réveil de la veille")
+                self?.asleep = false
+                self?.staleMisses.macWoke(at: Date())
+                self?.healthMisses.macWoke(at: Date())
                 self?.discovery.restart()
                 self?.reconnectSoon(8)
             }
+        }
+        ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.asleep = true }
         }
         for n in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
@@ -426,6 +436,7 @@ final class Store: ObservableObject {
     }
 
     func reconnectTick() {
+        guard !asleep else { return }
         refreshMounted()
         checkStaleMounts()
         guard autoReconnect else { return }
@@ -445,9 +456,10 @@ final class Store: ObservableObject {
             guard let s = servers.first(where: { $0.id == w.server }), mountedShare(s, w.share) == nil else { continue }
             busy.insert(w.key)                       // réservé tout de suite : pas de double tentative
             Task {
+                let started = Date()
                 let ok = Store.demo ? !demoOffline.contains(s.id) : await isReachable(s.host)
                 busy.remove(w.key)
-                noteReachable(s, ok)
+                noteReachable(s, ok, started: started)
                 if ok { await connect(s, w.share, interactive: false) } else { wakeIfNeeded(s) }
             }
         }
@@ -525,19 +537,19 @@ final class Store: ObservableObject {
         }
         let byServer = Dictionary(grouping: ours, by: { $0.1.id })
         for (sid, items) in byServer {
-            guard let s = items.first?.1 else { continue }
+            guard let s = items.first?.1, checkingStale.insert(sid).inserted else { continue }
             Task {
+                defer { checkingStale.remove(sid) }          // une seule vérification à la fois par serveur
+                let started = Date()
                 let up = await isReachable(s.host, timeout: 4)
-                noteReachable(s, up)
+                noteReachable(s, up, started: started)
                 if up {
-                    silentCount[sid] = 0
+                    staleMisses.answered(sid)
                     return
                 }
-                guard staleChecks > 0 else { return }
-                let n = (silentCount[sid] ?? 0) + 1
-                silentCount[sid] = n
-                guard n >= staleChecks else { return }
-                silentCount[sid] = 0
+                guard staleChecks > 0, !asleep else { return }
+                guard staleMisses.missed(sid, started: started) >= staleChecks else { return }
+                staleMisses.answered(sid)
                 for (m, _) in items {
                     let path = m.path
                     expectedGone.insert(path)
@@ -710,11 +722,9 @@ final class Store: ObservableObject {
     /// (seulement pour les serveurs dont on garde des partages connectés).
     /// Un serveur n'est déclaré muet qu'après 2 vérifications ratées de suite
     /// (la première vérification après le démarrage ou le réveil du Mac échoue parfois pour rien).
-    func noteReachable(_ s: Server, _ ok: Bool) {
-        if ok { missCount[s.id] = 0 } else {
-            let n = (missCount[s.id] ?? 0) + 1
-            missCount[s.id] = n
-            if n < 2 && !Store.demo { return }
+    func noteReachable(_ s: Server, _ ok: Bool, started: Date = Date()) {
+        if ok { healthMisses.answered(s.id) } else if !Store.demo {
+            guard healthMisses.missed(s.id, started: started) >= 2 else { return }
         }
         let before = reachable[s.id]
         guard before != ok else { return }

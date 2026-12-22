@@ -236,4 +236,27 @@ final class ShareListTests: XCTestCase {
         XCTAssertEqual(m[0].name, "NAS")
         XCTAssertEqual(m[0].mac, "00:11:22:33:44:55")
     }
+
+    // MARK: Serveur muet
+
+    /// Vérifications accumulées pendant la veille, qui échouent toutes ensemble au réveil.
+    func testPileUpAfterWakeIsIgnored() {
+        var t = SilenceTracker(grace: 45, spacing: 20)
+        let wake = Date()
+        t.macWoke(at: wake)
+        for n in 0..<10 { XCTAssertEqual(t.missed("nas", started: wake.addingTimeInterval(Double(n) - 5)), 0) }
+        XCTAssertEqual(t.missed("nas", started: wake.addingTimeInterval(44)), 0)
+        XCTAssertEqual(t.missed("nas", started: wake.addingTimeInterval(60)), 1)
+        XCTAssertEqual(t.missed("nas", started: wake.addingTimeInterval(120)), 2)
+    }
+
+    func testSimultaneousMissesCountOnce() {
+        var t = SilenceTracker(grace: 45, spacing: 20)
+        let d = Date()
+        for _ in 0..<5 { XCTAssertEqual(t.missed("nas", started: d), 1) }
+        XCTAssertEqual(t.missed("autre", started: d), 1)
+        XCTAssertEqual(t.missed("nas", started: d.addingTimeInterval(60)), 2)
+        t.answered("nas")
+        XCTAssertEqual(t.missed("nas", started: d.addingTimeInterval(120)), 1)
+    }
 }

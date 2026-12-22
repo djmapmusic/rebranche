@@ -19,11 +19,55 @@ rm -f "$ZIP" "$DMG"
 # Zip qui garde la signature et les attributs de l'app
 ditto -c -k --keepParent "$WORK/Rebranche.app" "$WORK/Rebranche.zip"
 
-# Image disque : l'app + un raccourci vers Applications
-mkdir "$WORK/dmg"
+# Le Finder repère le disque par son nom : un autre disque « Rebranché » déjà ouvert le tromperait.
+if [ -d "/Volumes/Rebranché" ]; then
+  echo "❌ Un disque « Rebranché » est déjà ouvert (un ancien .dmg ?). Éjecte-le, puis relance."; exit 1
+fi
+# Image disque soignée : fond « glisse dans Applications », icônes placées, icône orange sur le disque.
+mkdir -p "$WORK/dmg/.background"
 ditto "$WORK/Rebranche.app" "$WORK/dmg/Rebranche.app"
 ln -s /Applications "$WORK/dmg/Applications"
-hdiutil create -quiet -volname "Rebranché" -srcfolder "$WORK/dmg" -fs HFS+ -format UDZO "$WORK/Rebranche.dmg"
+xcrun swift Tools/DMGBackground.swift "$WORK/fond"
+tiffutil -cathidpicheck "$WORK/fond/fond.png" "$WORK/fond/fond@2x.png" -out "$WORK/dmg/.background/fond.tiff" >/dev/null
+hdiutil create -quiet -volname "Rebranché" -srcfolder "$WORK/dmg" -fs HFS+ -format UDRW "$WORK/rw.dmg"
+MP="$(hdiutil attach -readwrite -noverify -noautoopen "$WORK/rw.dmg" | awk -F '\t' '/Apple_HFS/ {print $NF}')"
+[ -d "$MP" ] || { echo "❌ Image disque non montée"; exit 1; }
+osascript - "$MP" <<'APPLESCRIPT'
+on run argv
+  set mp to item 1 of argv
+  tell application "Finder"
+    set d to (POSIX file mp as alias)
+    open d
+    set w to container window of d
+    set current view of w to icon view
+    try
+      set toolbar visible of w to false
+    end try
+    try
+      set statusbar visible of w to false
+    end try
+    set bounds of w to {200, 120, 840, 548}
+    set o to icon view options of w
+    set arrangement of o to not arranged
+    set icon size of o to 112
+    set text size of o to 13
+    set bg to (POSIX file (mp & "/.background/fond.tiff") as alias)
+    set background picture of o to bg
+    set position of item "Rebranche.app" of d to {170, 190}
+    set position of item "Applications" of d to {470, 190}
+    update d without registering applications
+    delay 2
+    close w
+  end tell
+end run
+APPLESCRIPT
+# Icône orange du disque. Posée après le Finder, qui l'efface quand il range la fenêtre.
+cp "$WORK/Rebranche.app/Contents/Resources/AppIcon.icns" "$MP/.VolumeIcon.icns"
+SetFile -a V "$MP/.VolumeIcon.icns"
+SetFile -a C "$MP"
+sync
+hdiutil detach -quiet "$MP" || { sleep 3; hdiutil detach -force -quiet "$MP"; }
+hdiutil convert -quiet "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$WORK/Rebranche.dmg"
 
 cp -X "$WORK/Rebranche.zip" "$ZIP"
 cp -X "$WORK/Rebranche.dmg" "$DMG"

@@ -11,6 +11,8 @@
 - Global keyboard shortcut (default ⌃⌥⌘R) to open or close the window from any app.
 - Shortcuts app actions: connect/disconnect a group, reconnect my shares, disconnect everything, open Rebranche. Also `rebranche://` links.
 - Export and import settings (servers, groups, networks, preferences — never passwords).
+- Nicer disk image: "drag to Applications" background with first-launch help, and the orange icon on the mounted disk.
+- Fixed: after the Mac woke up, checks that piled up during sleep could all fail together and unmount shares that were fine (which could then ask for a password again).
 - Runs on Intel Macs too (universal app: Apple silicon + Intel).
 - The map2.net link in the About window opens the Rebranche page directly.
 - Demo mode for screenshots (made-up servers, no network access).

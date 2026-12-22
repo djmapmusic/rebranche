@@ -386,3 +386,35 @@ public func mergeServers(_ current: [Server], _ incoming: [Server]) -> [Server] 
     }
     return out
 }
+
+// MARK: - Serveur muet : compter les vérifications ratées sans se tromper
+
+/// Compte les vérifications ratées de suite. Une vérification ratée ne compte pas si :
+/// - elle a commencé avant le réveil du Mac, ou juste après (le réseau n'est pas encore revenu) ;
+/// - une autre vient tout juste d'être comptée (plusieurs vérifications lancées en même temps).
+public struct SilenceTracker: Sendable {
+    public var grace: TimeInterval       // délai après le réveil
+    public var spacing: TimeInterval     // écart minimal entre deux échecs comptés
+    private var wokeAt: Date?
+    private var misses: [String: (count: Int, last: Date)] = [:]
+
+    public init(grace: TimeInterval = 45, spacing: TimeInterval = 20) {
+        self.grace = grace; self.spacing = spacing
+    }
+
+    /// Le Mac vient de se réveiller : on repart de zéro.
+    public mutating func macWoke(at now: Date) { wokeAt = now; misses = [:] }
+
+    /// Le serveur a répondu.
+    public mutating func answered(_ server: String) { misses[server] = nil }
+
+    /// Le serveur n'a pas répondu à une vérification commencée à `started`. Renvoie le nombre d'échecs de suite.
+    public mutating func missed(_ server: String, started: Date) -> Int {
+        let cur = misses[server]
+        if let w = wokeAt, started < w.addingTimeInterval(grace) { return cur?.count ?? 0 }
+        if let c = cur, started.timeIntervalSince(c.last) < spacing { return c.count }
+        let n = (cur?.count ?? 0) + 1
+        misses[server] = (n, started)
+        return n
+    }
+}
