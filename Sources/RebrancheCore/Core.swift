@@ -291,9 +291,18 @@ public enum Health: String, Sendable {
     case unknown    // gris : pas encore vérifié, ou rien à surveiller
 }
 
-/// Nombre de pertes de connexion (partage perdu ou serveur muet) d'un serveur depuis `since`.
-public func dropCount(_ events: [HistoryEvent], server: String, since: Date) -> Int {
-    events.filter { $0.server == server && $0.date >= since && ($0.kind == .lost || $0.kind == .serverDown) }.count
+/// Nombre de pertes de connexion d'un serveur depuis `since`. Une même panne (plusieurs partages perdus
+/// et le serveur muet, à quelques minutes d'intervalle) ne compte qu'une fois.
+public func dropCount(_ events: [HistoryEvent], server: String, since: Date, window: TimeInterval = 300) -> Int {
+    let dates = events.filter { $0.server == server && $0.date >= since && ($0.kind == .lost || $0.kind == .serverDown) }
+        .map(\.date).sorted()
+    var n = 0
+    var last: Date?
+    for d in dates {
+        if last == nil || d.timeIntervalSince(last!) > window { n += 1 }
+        last = d
+    }
+    return n
 }
 
 /// Calcule le voyant d'un serveur.

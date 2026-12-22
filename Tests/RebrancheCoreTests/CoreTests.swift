@@ -182,7 +182,10 @@ final class ShareListTests: XCTestCase {
             HistoryEvent(date: now.addingTimeInterval(-90_000), kind: .lost, server: "a", serverName: "A"),
             HistoryEvent(date: now, kind: .lost, server: "b", serverName: "B"),
         ]
-        XCTAssertEqual(dropCount(ev, server: "a", since: now.addingTimeInterval(-86_400)), 2)
+        // Partage perdu + serveur muet au même moment : une seule panne.
+        XCTAssertEqual(dropCount(ev, server: "a", since: now.addingTimeInterval(-86_400)), 1)
+        let two = ev + [HistoryEvent(date: now.addingTimeInterval(-3_600), kind: .lost, server: "a", serverName: "A")]
+        XCTAssertEqual(dropCount(two, server: "a", since: now.addingTimeInterval(-86_400)), 2)
     }
 
     func testHealth() {

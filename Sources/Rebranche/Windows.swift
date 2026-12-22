@@ -102,6 +102,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 4.5) {
                 MainActor.assumeIsolated {
                     if let w = self.windows["about"] { demoSnapshot(w, to: out.appendingPathComponent("about.png")) }
+                    self.showHistory()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
+                MainActor.assumeIsolated {
+                    if let w = self.windows["history"] { demoSnapshot(w, to: out.appendingPathComponent("history.png")) }
                     NSApp.terminate(nil)
                 }
             }

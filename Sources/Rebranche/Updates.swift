@@ -14,7 +14,7 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
 
     override init() {
         super.init()
-        guard !Store.demo else { return }      // jamais en mode démo
+        guard !Store.demo else { canCheck = true; return }      // jamais en mode démo (affiché comme actif)
         let c = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         controller = c
         c.updater.publisher(for: \.canCheckForUpdates)
@@ -27,7 +27,7 @@ final class Updates: NSObject, ObservableObject, SPUUpdaterDelegate {
 
     /// Recherche automatique (une fois par jour).
     var automatic: Bool {
-        get { controller?.updater.automaticallyChecksForUpdates ?? false }
+        get { Store.demo || (controller?.updater.automaticallyChecksForUpdates ?? false) }
         set { controller?.updater.automaticallyChecksForUpdates = newValue; objectWillChange.send() }
     }
 

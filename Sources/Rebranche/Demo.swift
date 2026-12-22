@@ -28,6 +28,16 @@ extension Store {
         wanted = [Wanted(server: home.id, share: names.homeShares[0])]
         selected = []; busy = []; message = nil; demoOffline = []
         reachable = [home.id: true, studio.id: true]
+        // Un groupe inventé : un dossier connecté, l'autre pas encore.
+        let groupName: String
+        switch Store.demoLang {
+        case "en": groupName = "Work"
+        case "es": groupName = "Trabajo"
+        default:   groupName = "Travail"
+        }
+        groups = [ShareGroup(id: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, name: groupName,
+                             members: [Wanted(server: home.id, share: names.homeShares[0]),
+                                       Wanted(server: studio.id, share: names.studioShares[1])])]
         // Un peu d'historique inventé, pour la fenêtre Historique.
         let now = Date()
         func ev(_ h: Double, _ k: HistoryEvent.Kind, _ s: Server, _ sh: String? = nil) -> HistoryEvent {
