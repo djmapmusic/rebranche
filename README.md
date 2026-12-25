@@ -8,10 +8,15 @@
 <i>Rebranché</i>, pronounced <b>ruh-bran-SHAY</b></p>
 
 <p align="center">
+  🌐 <b>Official page:</b> <a href="https://www.map2.net/rebranche.html"><b>www.map2.net/rebranche.html</b></a><br>
+  <a href="https://www.map2.net/rebranche.html">Français</a> · <a href="https://www.map2.net/rebranche-en.html">English</a> · <a href="https://www.map2.net/rebranche-es.html">Español</a>
+</p>
+
+<p align="center">
   <a href="https://github.com/djmapmusic/rebranche/releases/latest">Download</a> ·
   <a href="https://www.map2.net/">MAP2.NET</a> ·
-  <a href="#français">Français</a> ·
-  <a href="#español">Español</a>
+  <a href="#français">En français ↓</a> ·
+  <a href="#español">En español ↓</a>
 </p>
 
 ---
@@ -81,7 +86,7 @@ Rebranche is not notarized by Apple yet. On first launch, macOS shows a warning:
 
 **Updates:** from version 1.3 on, Rebranche updates itself. If you have 1.2, download 1.3 once by hand; after that, new versions arrive on their own. After an update, macOS may ask for Local Network access again: click **Allow**.
 
-More details: [map2.net/rebranche.html](https://www.map2.net/rebranche.html#installation)
+More details: [map2.net/rebranche-en.html](https://www.map2.net/rebranche-en.html#installation)
 
 ## Privacy
 
@@ -150,7 +155,7 @@ Il faut un Mac (puce Apple ou Intel) sous macOS 14 ou plus récent.
 
 **Rebranché** es una pequeña app gratuita para Mac, nacida en el laboratorio [MAP2.NET](https://www.map2.net/). Encuentra los servidores de archivos de tu red, te deja elegir las carpetas que quieres conectar y las mantiene conectadas: después del reposo, cuando cambia la red o cuando un NAS se reinicia. Sin cuenta, sin anuncios, nada sale de tu red.
 
-**Instalación:** descarga el archivo `.dmg` de la [última versión](https://github.com/djmapmusic/rebranche/releases/latest), arrastra la app a Aplicaciones y permite el acceso a la red local. La app aún no está notarizada por Apple: la primera vez, ve a **Ajustes del Sistema → Privacidad y seguridad** y haz clic en **Abrir igualmente**. Más detalles (en francés e inglés): [map2.net/rebranche.html](https://www.map2.net/rebranche.html#installation)
+**Instalación:** descarga el archivo `.dmg` de la [última versión](https://github.com/djmapmusic/rebranche/releases/latest), arrastra la app a Aplicaciones y permite el acceso a la red local. La app aún no está notarizada por Apple: la primera vez, ve a **Ajustes del Sistema → Privacidad y seguridad** y haz clic en **Abrir igualmente**. Más detalles: [map2.net/rebranche-es.html](https://www.map2.net/rebranche-es.html#installation)
 
 **Novedades de la 1.3:** actualizaciones automáticas firmadas, compatibilidad con Mac Intel, indicador de estado de cada servidor e **Historial** (⌘Y), grupos de carpetas, despertar los NAS dormidos (Wake-on-LAN), reconexión solo en tus redes (con excepción para VPN), atajo de teclado ⌃⌥⌘R, acciones para la app **Atajos** y exportar/importar los ajustes (sin contraseñas).
 
