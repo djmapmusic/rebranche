@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.1 — 2026-12-27
+
+- Welcome window on first launch (new installs only): allow the local network, pick your shares, find the menu bar icon, keyboard shortcut, open at login, and a link to the first-launch guide.
+- Disk image: new « Aide · Help » icon that opens the step-by-step first-launch guide (www.map2.net/rebranche-aide.html), with a button that opens the right System Settings page.
+
 ## 1.3 — 2026-12-22
 
 - Automatic updates (Sparkle): Rebranche checks once a day and offers new versions; updates are signed and a tampered file is refused.

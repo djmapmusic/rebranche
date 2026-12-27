@@ -41,7 +41,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hk.set(store.hotKey)
         store.onHotKeyChange = { [weak hk] id in hk?.set(id) }
         hotKey = hk
-        if !atLogin { showMain() }
+        if shouldWelcome() { showWelcome() } else if !atLogin { showMain() }
+    }
+
+    /// Bienvenue : une seule fois, pour une nouvelle installation (rien d'enregistré encore).
+    /// Ceux qui mettent à jour ne la voient pas. `--welcome` la force (essais).
+    private func shouldWelcome() -> Bool {
+        let d = UserDefaults.standard
+        if ProcessInfo.processInfo.arguments.contains("--welcome") { return true }
+        if d.bool(forKey: "welcomeShown") { return false }
+        d.set(true, forKey: "welcomeShown")
+        return store.servers.isEmpty && store.wanted.isEmpty
     }
 
     /// Raccourci clavier : ouvre la fenêtre, ou la ferme si elle est déjà devant.
@@ -108,6 +118,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 6) {
                 MainActor.assumeIsolated {
                     if let w = self.windows["history"] { demoSnapshot(w, to: out.appendingPathComponent("history.png")) }
+                    self.showWelcome()
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 7.5) {
+                MainActor.assumeIsolated {
+                    if let w = self.windows["welcome"] { demoSnapshot(w, to: out.appendingPathComponent("welcome.png")) }
                     NSApp.terminate(nil)
                 }
             }
@@ -143,6 +159,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func showMain() {
         show("main", title: String(localized: "Rebranché"), resizable: false) {
             ContentView().environmentObject(self.store).environmentObject(self.actions)
+        }
+    }
+
+    func showWelcome() {
+        show("welcome", title: String(localized: "Bienvenue dans Rebranché"), resizable: false) {
+            WelcomeView(done: { [weak self] in
+                self?.windows["welcome"]?.close()
+                self?.showMain()
+            }).environmentObject(self.store)
         }
     }
 

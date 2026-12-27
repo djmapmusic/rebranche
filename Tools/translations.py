@@ -17,6 +17,22 @@ T = {
 "Quitter Rebranché": ("Quit Rebranche", "Salir de Rebranché"),
 "Rebranché — partage en attente de reconnexion": ("Rebranche — a share is waiting to reconnect", "Rebranché — una carpeta espera reconectarse"),
 
+# Bienvenue (premier lancement)
+"Bienvenue dans Rebranché": ("Welcome to Rebranche", "Bienvenido a Rebranché"),
+"Bienvenue dans Rebranché !": ("Welcome to Rebranche!", "¡Bienvenido a Rebranché!"),
+"Tes dossiers réseau, toujours connectés. Voici l'essentiel pour bien commencer.": ("Your network shares, always connected. Here's what you need to get started.", "Tus carpetas de red, siempre conectadas. Esto es lo esencial para empezar."),
+"Autorise le réseau local": ("Allow the local network", "Permite la red local"),
+"Quand macOS le demande, clique « Autoriser ». Sans ça, Rebranché ne trouve aucun serveur.": ("When macOS asks, click “Allow”. Without it, Rebranche can't find any server.", "Cuando macOS lo pida, haz clic en «Permitir». Sin eso, Rebranché no encuentra ningún servidor."),
+"Choisis tes dossiers": ("Pick your shares", "Elige tus carpetas"),
+"Coche les partages d'un serveur, puis clique « Connecter la sélection ». Ensuite, Rebranché les reconnecte tout seul.": ("Check a server's shares, then click “Connect selected”. From then on, Rebranche reconnects them by itself.", "Marca las carpetas de un servidor y haz clic en «Conectar selección». Después, Rebranché las reconecta solo."),
+"Rebranché vit dans la barre des menus": ("Rebranche lives in the menu bar", "Rebranché vive en la barra de menús"),
+"Son icône est en haut de l'écran, près de l'heure. Un point orange veut dire qu'un dossier attend d'être reconnecté.": ("Its icon is at the top of the screen, near the clock. An orange dot means a share is waiting to reconnect.", "Su icono está arriba de la pantalla, cerca de la hora. Un punto naranja indica que una carpeta espera reconectarse."),
+"Raccourci clavier : %@": ("Keyboard shortcut: %@", "Atajo de teclado: %@"),
+"Il ouvre ou ferme la fenêtre de Rebranché, peu importe l'app devant.": ("It opens or closes the Rebranche window from any app.", "Abre o cierra la ventana de Rebranché desde cualquier app."),
+"Ouvrir Rebranché à l'ouverture de session": ("Open Rebranche at login", "Abrir Rebranché al iniciar sesión"),
+"Guide du premier lancement": ("First-launch guide", "Guía del primer inicio"),
+"C'est parti": ("Let's go", "¡Vamos!"),
+
 # Panneau
 "Actualiser": ("Refresh", "Actualizar"),
 "Réglages…": ("Settings…", "Ajustes…"),
