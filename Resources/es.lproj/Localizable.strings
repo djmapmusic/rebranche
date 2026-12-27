@@ -26,6 +26,7 @@
 "Ouvrir Rebranché à l'ouverture de session" = "Abrir Rebranché al iniciar sesión";
 "Guide du premier lancement" = "Guía del primer inicio";
 "C'est parti" = "¡Vamos!";
+"« %@ » : reconnexion ratée, Rebranché réessaiera" = "«%@»: la reconexión falló, Rebranché lo volverá a intentar";
 "Actualiser" = "Actualizar";
 "Réglages…" = "Ajustes…";
 "Groupe de partages" = "Grupo de carpetas";

@@ -33,6 +33,8 @@ T = {
 "Guide du premier lancement": ("First-launch guide", "Guía del primer inicio"),
 "C'est parti": ("Let's go", "¡Vamos!"),
 
+"« %@ » : reconnexion ratée, Rebranché réessaiera": ("“%@”: reconnection failed, Rebranche will try again", "«%@»: la reconexión falló, Rebranché lo volverá a intentar"),
+
 # Panneau
 "Actualiser": ("Refresh", "Actualizar"),
 "Réglages…": ("Settings…", "Ajustes…"),

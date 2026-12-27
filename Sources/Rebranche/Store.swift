@@ -53,7 +53,8 @@ final class Store: ObservableObject {
     /// Échecs de suite, pour le voyant et l'historique.
     private var healthMisses = SilenceTracker()
     /// Le Mac est en veille : aucune vérification (macOS se réveille parfois brièvement, sans réseau).
-    private var asleep = false
+    private var sleepState = SleepState()
+    private var asleep: Bool { sleepState.isAsleep(uptime: ProcessInfo.processInfo.systemUptime) }
 
     /// La reconnexion automatique est-elle permise ici ?
     var networkAllowed: Bool {
@@ -123,22 +124,21 @@ final class Store: ObservableObject {
         // Selon l'intervalle choisi : reconnexion + détection des montages gelés. Toutes les 10 s : état des montages.
         scheduleCheckTimer()
         timers.append(Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.refreshMounted() }
+            Task { @MainActor in
+                self?.checkMissedWake()
+                self?.refreshMounted()
+            }
         })
 
         let ws = NSWorkspace.shared.notificationCenter
         ws.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in
-                log.info("Réveil de la veille")
-                self?.asleep = false
-                self?.staleMisses.macWoke(at: Date())
-                self?.healthMisses.macWoke(at: Date())
-                self?.discovery.restart()
-                self?.reconnectSoon(8)
-            }
+            Task { @MainActor in self?.macWoke(missed: false) }
         }
         ws.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            Task { @MainActor in self?.asleep = true }
+            Task { @MainActor in
+                Journal.write("Le Mac va se mettre en veille")
+                self?.sleepState.willSleep(uptime: ProcessInfo.processInfo.systemUptime)
+            }
         }
         for n in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
             ws.addObserver(forName: n, object: nil, queue: .main) { [weak self] _ in
@@ -153,6 +153,22 @@ final class Store: ObservableObject {
         pathMonitor.start(queue: .global())
 
         reconnectSoon(3)
+    }
+
+    /// Réveil du Mac (annoncé par macOS, ou déduit quand l'annonce a manqué).
+    private func macWoke(missed: Bool) {
+        log.info("Réveil de la veille")
+        Journal.write(missed ? "Réveil non annoncé par macOS (veille annulée ?) : reprise de la reconnexion" : "Réveil du Mac")
+        sleepState.didWake()
+        staleMisses.macWoke(at: Date())
+        healthMisses.macWoke(at: Date())
+        discovery.restart()
+        reconnectSoon(8)
+    }
+
+    /// macOS a annoncé la veille mais jamais le réveil : sans ça, la reconnexion resterait arrêtée.
+    private func checkMissedWake() {
+        if sleepState.missedWake(uptime: ProcessInfo.processInfo.systemUptime) { macWoke(missed: true) }
     }
 
     private func scheduleCheckTimer() {
@@ -314,7 +330,10 @@ final class Store: ObservableObject {
         let still = Set(m.map(\.path))
         for old in mounted where !still.contains(old.path) {
             guard let s = server(for: old), isWanted(s, old.share) else { continue }
-            if expectedGone.remove(old.path) == nil { record(.lost, s, old.share) }
+            if expectedGone.remove(old.path) == nil {
+                record(.lost, s, old.share)
+                Journal.write("Déconnecté sans demande : \(old.share) sur \(s.name) (\(old.path))")
+            }
             if notifyDisconnect {
                 Notifier.post(String(localized: "Partage déconnecté"),
                               String(localized: "« \(old.share) » sur \(s.name) n'est plus connecté. Rebranché le reconnectera dès que possible."))
@@ -371,10 +390,13 @@ final class Store: ObservableObject {
         }
         let user = keychainAccount(for: s)
         log.info("Connexion \(interactive ? "manuelle" : "automatique", privacy: .public) : \(share, privacy: .public) sur \(s.name, privacy: .public)")
+        let t0 = Date()
         let rc = await mountShare(host: s.host, user: user, share: share, interactive: interactive, hidden: hideFromDesktop)
         refreshMounted()
+        let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
         if rc == 0 || rc == EEXIST || mountedShare(s, share) != nil {
             log.info("Connecté : \(share, privacy: .public)")
+            Journal.write("Connecté (\(interactive ? "manuel" : "auto")) : \(share) sur \(s.name), \(secs) s, chemin \(mountedShare(s, share)?.path ?? "?")")
             wanted.insert(Wanted(server: s.id, share: share))
             save()
             if !interactive { record(.restored, s, share) }
@@ -384,7 +406,9 @@ final class Store: ObservableObject {
             }
         } else {
             log.error("Échec \(share, privacy: .public) : code \(rc)")
+            Journal.write("Échec (\(interactive ? "manuel" : "auto")) : \(share) sur \(s.name), code \(rc) (\(describeMountError(rc))), \(secs) s")
             if interactive { message = String(localized: "\(share) : \(describeMountError(rc))") }
+            else if shouldRecordFailure(history, server: s.id, share: share, now: Date()) { record(.failed, s, share) }
         }
     }
 
@@ -436,6 +460,7 @@ final class Store: ObservableObject {
     }
 
     func reconnectTick() {
+        checkMissedWake()
         guard !asleep else { return }
         refreshMounted()
         checkStaleMounts()
@@ -449,7 +474,10 @@ final class Store: ObservableObject {
 
     private func reconnectWanted() {
         guard Store.demo || networkAllowed else {
-            if !wanted.isEmpty { log.info("Réseau non reconnu : pas de reconnexion automatique ici") }
+            if !wanted.isEmpty {
+                log.info("Réseau non reconnu : pas de reconnexion automatique ici")
+                Journal.write("Réseau non reconnu : pas de reconnexion automatique ici")
+            }
             return
         }
         for w in wanted where !busy.contains(w.key) {
@@ -460,6 +488,7 @@ final class Store: ObservableObject {
                 let ok = Store.demo ? !demoOffline.contains(s.id) : await isReachable(s.host)
                 busy.remove(w.key)
                 noteReachable(s, ok, started: started)
+                if !ok { Journal.write("Reconnexion de \(w.share) : \(s.name) ne répond pas") }
                 if ok { await connect(s, w.share, interactive: false) } else { wakeIfNeeded(s) }
             }
         }
@@ -472,6 +501,7 @@ final class Store: ObservableObject {
         let n = await Task.detached { detectCurrentNetwork() }.value
         if n != network {
             log.info("Réseau : routeur \(n.routerIP ?? "?", privacy: .public) \(n.routerMAC ?? "?", privacy: .public), VPN \(n.vpnActive ? "oui" : "non", privacy: .public)")
+            Journal.write("Réseau changé (VPN : \(n.vpnActive ? "oui" : "non"), réseau connu : \(networkAllowed ? "oui" : "non"))")
             network = n
         }
     }
@@ -556,6 +586,7 @@ final class Store: ObservableObject {
                     record(.silent, s, m.share)
                     let ok = await Task.detached { forceUnmount(path) }.value
                     log.notice("Serveur \(s.name, privacy: .public) muet : démontage de \(m.share, privacy: .public) → \(ok ? "OK" : "échec", privacy: .public)")
+                    Journal.write("Serveur \(s.name) muet : démontage de \(m.share) → \(ok ? "OK" : "échec")")
                 }
                 refreshMounted()
             }

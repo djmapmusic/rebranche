@@ -265,6 +265,7 @@ public struct HistoryEvent: Codable, Hashable, Identifiable, Sendable {
         case serverDown    // le serveur ne répond plus
         case serverUp      // le serveur répond de nouveau
         case wake          // signal de réveil envoyé
+        case failed        // reconnexion ratée alors que le serveur répond (au plus une fois l'heure par partage)
     }
     public var id: UUID
     public var date: Date
@@ -426,4 +427,41 @@ public struct SilenceTracker: Sendable {
         misses[server] = (n, started)
         return n
     }
+}
+
+
+// MARK: - Veille du Mac
+
+/// Suit la mise en veille. macOS annonce « va dormir », mais n'envoie pas toujours « réveillé » :
+/// si la veille est annulée au dernier moment, l'annonce du réveil ne vient jamais.
+/// On se fie donc aussi au temps « éveillé » (qui ne compte pas pendant la vraie veille) :
+/// après `hold` secondes éveillées depuis l'annonce, le Mac est forcément réveillé.
+public struct SleepState: Sendable {
+    public var hold: TimeInterval
+    private var since: TimeInterval?     // temps éveillé (ProcessInfo.systemUptime) à l'annonce de la veille
+
+    public init(hold: TimeInterval = 30) { self.hold = hold }
+
+    public mutating func willSleep(uptime: TimeInterval) { since = uptime }
+    public mutating func didWake() { since = nil }
+
+    /// Le Mac est-il en train de s'endormir (ou vient-il tout juste de se réveiller) ?
+    public func isAsleep(uptime: TimeInterval) -> Bool {
+        guard let s = since else { return false }
+        return uptime - s < hold
+    }
+
+    /// Vrai une seule fois quand l'annonce du réveil a manqué : il faut alors faire comme au réveil.
+    public mutating func missedWake(uptime: TimeInterval) -> Bool {
+        guard let s = since, uptime - s >= hold else { return false }
+        since = nil
+        return true
+    }
+}
+
+/// Faut-il ajouter « reconnexion ratée » à l'historique ? Au plus une fois par `window` secondes et par partage.
+public func shouldRecordFailure(_ events: [HistoryEvent], server: String, share: String, now: Date,
+                                window: TimeInterval = 3600) -> Bool {
+    !events.contains { $0.kind == .failed && $0.server == server && $0.share == share
+        && now.timeIntervalSince($0.date) < window }
 }

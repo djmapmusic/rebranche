@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ n: Notification) {
         if Store.demo { startDemo(); return }
+        Journal.write("Rebranché \(store.version) (\(store.build)) démarré\(atLogin ? " à l'ouverture de session" : "") : \(store.wanted.count) partage(s) gardé(s) connecté(s)")
         let hk = HotKey { [weak self] in self?.toggleMain() }
         hk.set(store.hotKey)
         store.onHotKeyChange = { [weak hk] id in hk?.set(id) }

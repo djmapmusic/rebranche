@@ -262,4 +262,37 @@ final class ShareListTests: XCTestCase {
         t.answered("nas")
         XCTAssertEqual(t.missed("nas", started: d.addingTimeInterval(120)), 1)
     }
+
+    // MARK: Veille annulée
+
+    /// macOS annonce la veille, puis l'annule : le réveil n'est jamais annoncé.
+    func testCancelledSleepDoesNotBlockForever() {
+        var z = SleepState(hold: 30)
+        z.willSleep(uptime: 1000)
+        XCTAssertTrue(z.isAsleep(uptime: 1005))
+        XCTAssertFalse(z.missedWake(uptime: 1010))
+        XCTAssertFalse(z.isAsleep(uptime: 1031))
+        XCTAssertTrue(z.missedWake(uptime: 1031))
+        XCTAssertFalse(z.missedWake(uptime: 1040))     // une seule fois
+    }
+
+    /// Vraie veille : le temps éveillé ne compte pas pendant la veille, puis le réveil est annoncé.
+    func testNormalSleepAndWake() {
+        var z = SleepState(hold: 30)
+        z.willSleep(uptime: 500)
+        XCTAssertTrue(z.isAsleep(uptime: 502))          // juste après le réveil, avant l'annonce
+        z.didWake()
+        XCTAssertFalse(z.isAsleep(uptime: 503))
+        XCTAssertFalse(z.missedWake(uptime: 600))
+    }
+
+    func testFailureRecordedAtMostHourly() {
+        let now = Date()
+        var ev: [HistoryEvent] = []
+        XCTAssertTrue(shouldRecordFailure(ev, server: "nas", share: "Musique", now: now))
+        ev.append(HistoryEvent(date: now, kind: .failed, server: "nas", serverName: "NAS", share: "Musique"))
+        XCTAssertFalse(shouldRecordFailure(ev, server: "nas", share: "Musique", now: now.addingTimeInterval(600)))
+        XCTAssertTrue(shouldRecordFailure(ev, server: "nas", share: "Photos", now: now.addingTimeInterval(600)))
+        XCTAssertTrue(shouldRecordFailure(ev, server: "nas", share: "Musique", now: now.addingTimeInterval(3700)))
+    }
 }

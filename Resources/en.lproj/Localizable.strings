@@ -26,6 +26,7 @@
 "Ouvrir Rebranché à l'ouverture de session" = "Open Rebranche at login";
 "Guide du premier lancement" = "First-launch guide";
 "C'est parti" = "Let's go";
+"« %@ » : reconnexion ratée, Rebranché réessaiera" = "“%@”: reconnection failed, Rebranche will try again";
 "Actualiser" = "Refresh";
 "Réglages…" = "Settings…";
 "Groupe de partages" = "Share Group";

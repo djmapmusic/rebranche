@@ -3,6 +3,9 @@
 ## 1.3.1 — 2026-12-27
 
 - Welcome window on first launch (new installs only): allow the local network, pick your shares, find the menu bar icon, keyboard shortcut, open at login, and a link to the first-launch guide.
+- Fixed: automatic reconnection could stop until Rebranche was restarted, when macOS announced sleep but then cancelled it (the "wake" signal never came). Rebranche now notices it and resumes by itself.
+- New: a "reconnection failed" line in the History window when a share can't be reconnected while its server answers (at most once an hour per share).
+- New: a lasting log (~/Library/Logs/Rebranche/rebranche.log): launches, sleep and wake, each automatic reconnection and its result. "Export Log…" now saves all of it. No passwords, IP or hardware addresses.
 - Disk image: new « Aide · Help » icon that opens the step-by-step first-launch guide (www.map2.net/rebranche-aide.html), with a button that opens the right System Settings page.
 
 ## 1.3 — 2026-12-22

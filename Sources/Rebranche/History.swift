@@ -97,12 +97,13 @@ struct HistoryRow: View {
         case .serverDown: "xmark.octagon"
         case .serverUp: "arrow.up.circle"
         case .wake: "power.circle"
+        case .failed: "exclamationmark.arrow.circlepath"
         }
     }
 
     private var color: Color {
         switch event.kind {
-        case .lost, .silent: .orange
+        case .lost, .silent, .failed: .orange
         case .serverDown: .red
         case .restored, .serverUp: .green
         case .wake: Color.rebranche
@@ -118,6 +119,7 @@ struct HistoryRow: View {
         case .serverDown: return String(localized: "Le serveur ne répond plus")
         case .serverUp: return String(localized: "Le serveur répond de nouveau")
         case .wake: return String(localized: "Signal de réveil envoyé")
+        case .failed: return String(localized: "« \(sh) » : reconnexion ratée, Rebranché réessaiera")
         }
     }
 }

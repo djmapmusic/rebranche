@@ -205,24 +205,58 @@ enum Notifier {
 
 // MARK: - Journal
 
-/// Exporte le journal de Rebranché (session en cours) dans un fichier texte choisi par l'utilisateur.
-@MainActor
-func exportLog() {
-    var lines: [String] = []
-    if let store = try? OSLogStore(scope: .currentProcessIdentifier),
-       let entries = try? store.getEntries(matching: NSPredicate(format: "subsystem == %@", "io.github.djmapmusic.rebranche")) {
-        let df = ISO8601DateFormatter()
-        for case let e as OSLogEntryLog in entries {
-            lines.append("\(df.string(from: e.date))  \(e.composedMessage)")
+/// Journal de Rebranché, gardé d'une session à l'autre : ~/Library/Logs/Rebranche/rebranche.log
+/// (deux fichiers de 512 Ko au plus). Jamais de mot de passe, ni d'adresse IP ou matérielle.
+enum Journal {
+    static let url = FileManager.default.homeDirectoryForCurrentUser
+        .appendingPathComponent("Library/Logs/Rebranche/rebranche.log")
+    private static let queue = DispatchQueue(label: "io.github.djmapmusic.rebranche.journal")
+    private static let limit = 512 * 1024
+
+    static func write(_ message: String) {
+        guard !Store.demo else { return }
+        let stamp = ISO8601DateFormatter.string(from: Date(), timeZone: .current,
+                                                formatOptions: [.withInternetDateTime])
+        let line = Data("\(stamp)  \(message)\n".utf8)
+        queue.async {
+            let fm = FileManager.default
+            try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            if let size = (try? fm.attributesOfItem(atPath: url.path))?[.size] as? Int, size > limit {
+                let old = url.appendingPathExtension("1")
+                try? fm.removeItem(at: old)
+                try? fm.moveItem(at: url, to: old)
+            }
+            if let h = try? FileHandle(forWritingTo: url) {
+                defer { try? h.close() }
+                _ = try? h.seekToEnd()
+                try? h.write(contentsOf: line)
+            } else {
+                try? line.write(to: url)
+            }
         }
     }
-    if lines.isEmpty { lines = [String(localized: "Aucune entrée dans le journal pour cette session.")] }
+
+    /// Tout le journal (ancien fichier compris), du plus ancien au plus récent.
+    static func contents() -> String {
+        queue.sync {
+            [url.appendingPathExtension("1"), url]
+                .compactMap { try? String(contentsOf: $0, encoding: .utf8) }
+                .joined()
+        }
+    }
+}
+
+/// Exporte le journal de Rebranché dans un fichier texte choisi par l'utilisateur.
+@MainActor
+func exportLog() {
+    var text = Journal.contents()
+    if text.isEmpty { text = String(localized: "Aucune entrée dans le journal pour cette session.") }
     let panel = NSSavePanel()
     panel.nameFieldStringValue = "Rebranche-journal.txt"
     panel.allowedContentTypes = [.plainText]
     NSApp.activate(ignoringOtherApps: true)
     guard panel.runModal() == .OK, let url = panel.url else { return }
-    try? lines.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+    try? text.write(to: url, atomically: true, encoding: .utf8)
     NSWorkspace.shared.activateFileViewerSelecting([url])
 }
 
