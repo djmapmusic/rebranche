@@ -23,18 +23,31 @@ ditto -c -k --keepParent "$WORK/Rebranche.app" "$WORK/Rebranche.zip"
 if [ -d "/Volumes/Rebranché" ]; then
   echo "❌ Un disque « Rebranché » est déjà ouvert (un ancien .dmg ?). Éjecte-le, puis relance."; exit 1
 fi
-# Image disque soignée : fond « glisse dans Applications », icônes placées, icône orange sur le disque.
+# Lien « Aide · Help » du .dmg : guide pas à pas du premier lancement. La page doit exister avant de publier.
+HELP_URL="${HELP_URL:-https://www.map2.net/rebranche-aide.html}"
+curl -sfIL -o /dev/null "$HELP_URL" || { echo "❌ Page d'aide introuvable : $HELP_URL (à mettre en ligne d'abord)"; exit 1; }
+HELP_NAME="Aide · Help"
+
+# Image disque soignée : fond « glisse dans Applications », icônes placées, lien d'aide, icône orange sur le disque.
 mkdir -p "$WORK/dmg/.background"
 ditto "$WORK/Rebranche.app" "$WORK/dmg/Rebranche.app"
 ln -s /Applications "$WORK/dmg/Applications"
+cat > "$WORK/dmg/$HELP_NAME.webloc" <<WEBLOC
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict><key>URL</key><string>$HELP_URL</string></dict></plist>
+WEBLOC
 xcrun swift Tools/DMGBackground.swift "$WORK/fond"
+xcrun swift Tools/SetIcon.swift "$WORK/fond/aide.png" "$WORK/dmg/$HELP_NAME.webloc" || { echo "❌ Icône du lien d'aide"; exit 1; }
+SetFile -a E "$WORK/dmg/$HELP_NAME.webloc"
 tiffutil -cathidpicheck "$WORK/fond/fond.png" "$WORK/fond/fond@2x.png" -out "$WORK/dmg/.background/fond.tiff" >/dev/null
 hdiutil create -quiet -volname "Rebranché" -srcfolder "$WORK/dmg" -fs HFS+ -format UDRW "$WORK/rw.dmg"
 MP="$(hdiutil attach -readwrite -noverify -noautoopen "$WORK/rw.dmg" | awk -F '\t' '/Apple_HFS/ {print $NF}')"
 [ -d "$MP" ] || { echo "❌ Image disque non montée"; exit 1; }
-osascript - "$MP" <<'APPLESCRIPT'
+osascript - "$MP" "$HELP_NAME.webloc" <<'APPLESCRIPT'
 on run argv
   set mp to item 1 of argv
+  set aide to item 2 of argv
   tell application "Finder"
     set d to (POSIX file mp as alias)
     open d
@@ -49,12 +62,13 @@ on run argv
     set bounds of w to {200, 120, 840, 548}
     set o to icon view options of w
     set arrangement of o to not arranged
-    set icon size of o to 112
+    set icon size of o to 96
     set text size of o to 13
     set bg to (POSIX file (mp & "/.background/fond.tiff") as alias)
     set background picture of o to bg
-    set position of item "Rebranche.app" of d to {170, 190}
-    set position of item "Applications" of d to {470, 190}
+    set position of item "Rebranche.app" of d to {170, 172}
+    set position of item "Applications" of d to {470, 172}
+    set position of item aide of d to {540, 300}
     update d without registering applications
     delay 2
     close w
