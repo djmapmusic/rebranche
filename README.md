@@ -81,7 +81,7 @@ It was born in [MAP2.NET](https://www.map2.net/), an independent home lab in Sag
 Rebranche is not notarized by Apple yet. On first launch, macOS shows a warning: this is expected, and you only need to do this once.
 
 1. Download the `.dmg` file from the [latest release](https://github.com/djmapmusic/rebranche/releases/latest), open it and drag Rebranche into **Applications**.
-2. Open Rebranche. macOS blocks it: click **Done**, then go to **System Settings → Privacy & Security**. Scroll down to Rebranche, click **Open Anyway** and confirm with your password or Touch ID.
+2. Open Rebranche. macOS blocks it: click **OK** (or **Done** on older macOS), then go to **System Settings → Privacy & Security**. Scroll down to Rebranche, click **Open Anyway** and confirm with your password or Touch ID.
 3. When macOS asks for **Local Network** access, click **Allow**. Otherwise it won't find any server.
 
 **Updates:** from version 1.3 on, Rebranche updates itself. If you have 1.2, download 1.3 once by hand; after that, new versions arrive on their own. After an update, macOS may ask for Local Network access again: click **Allow**.
@@ -132,7 +132,7 @@ Free and open source under the [MIT License](LICENSE). © 2026 djmapmusic.
 **Premier lancement :** Rebranché n'est pas encore signée par Apple. Au premier lancement, macOS affiche un avertissement : c'est normal, et ça se règle une seule fois.
 
 1. Télécharge le fichier `.dmg` de la [dernière version](https://github.com/djmapmusic/rebranche/releases/latest), ouvre-le et glisse Rebranché dans **Applications**.
-2. Ouvre Rebranché. macOS la bloque : clique **Terminé**, puis va dans **Réglages Système → Confidentialité et sécurité**. Descends jusqu'à Rebranché, clique **Ouvrir quand même** et confirme avec ton mot de passe ou Touch ID.
+2. Ouvre Rebranché. macOS la bloque : clique **OK** (ou **Terminé** sur les anciennes versions de macOS), puis va dans **Réglages Système → Confidentialité et sécurité**. Descends jusqu'à Rebranché, clique **Ouvrir quand même** et confirme avec ton mot de passe ou Touch ID.
 3. Quand macOS demande l'accès au **réseau local**, clique **Autoriser**. Sinon, elle ne trouvera aucun serveur.
 
 Plus de détails : [map2.net/rebranche.html](https://www.map2.net/rebranche.html#installation)
