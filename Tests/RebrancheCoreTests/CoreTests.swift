@@ -295,4 +295,10 @@ final class ShareListTests: XCTestCase {
         XCTAssertTrue(shouldRecordFailure(ev, server: "nas", share: "Photos", now: now.addingTimeInterval(600)))
         XCTAssertTrue(shouldRecordFailure(ev, server: "nas", share: "Musique", now: now.addingTimeInterval(3700)))
     }
+
+    func testTimeMachineMountsAreIgnored() {
+        XCTAssertTrue(isSystemMount(path: "/Volumes/.timemachine/nas/1E35-90/Time Machine"))
+        XCTAssertFalse(isSystemMount(path: "/Volumes/Time Machine"))
+        XCTAssertFalse(isSystemMount(path: "/Volumes/Zima-Storage-1"))
+    }
 }

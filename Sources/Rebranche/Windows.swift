@@ -253,6 +253,55 @@ struct MenuBarIcon: View {
     }
 }
 
+// MARK: - Fenêtre de la barre des menus
+
+/// Garde la fenêtre de la barre des menus collée sous la barre quand son contenu rapetisse
+/// (ex. après « Tout déconnecter ») : sans ça, macOS garde le bas de la fenêtre en place
+/// et la fenêtre flotte au milieu de l'écran.
+private struct MenuBarTopAnchor: NSViewRepresentable {
+    func makeNSView(context: Context) -> AnchorView { AnchorView() }
+    func updateNSView(_ v: AnchorView, context: Context) {}
+
+    final class AnchorView: NSView {
+        private var top: CGFloat?
+        private var observers: [NSObjectProtocol] = []
+        private var fixing = false
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+            observers = []
+            guard let w = window else { return }
+            top = nil
+            let nc = NotificationCenter.default
+            // Position de référence : le haut de la fenêtre quand elle s'ouvre ou se déplace.
+            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didMoveNotification] {
+                observers.append(nc.addObserver(forName: name, object: w, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.remember() }
+                })
+            }
+            observers.append(nc.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.reanchor() }
+            })
+            DispatchQueue.main.async { [weak self] in self?.remember() }
+        }
+
+        private func remember() {
+            guard !fixing, let w = window, w.isVisible else { return }
+            top = w.frame.maxY
+        }
+
+        private func reanchor() {
+            guard let w = window, let t = top, abs(w.frame.maxY - t) > 0.5 else { return }
+            fixing = true
+            w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: t))
+            fixing = false
+        }
+
+        deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
+    }
+}
+
 // MARK: - App
 
 @main
@@ -264,6 +313,7 @@ struct RebrancheApp: App {
             ContentView()
                 .environmentObject(delegate.store)
                 .environmentObject(delegate.actions)
+                .background(MenuBarTopAnchor())
         } label: {
             MenuBarIcon(store: delegate.store)
         }

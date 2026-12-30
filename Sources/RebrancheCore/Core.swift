@@ -73,6 +73,13 @@ public struct MountedShare: Identifiable, Hashable, Sendable {
 // MARK: - Table des montages
 
 /// Lit la source d'un montage smbfs : « //DOMAINE;moi@nas/Time%20Machine » → (« nas », « Time Machine »).
+/// Montage fait par macOS pour ses propres besoins, dans un dossier caché
+/// (ex. Time Machine : /Volumes/.timemachine/serveur/…). Rebranché l'ignore :
+/// ce n'est pas le partage de l'utilisateur, et il apparaît et disparaît à chaque sauvegarde.
+public func isSystemMount(path: String) -> Bool {
+    path.split(separator: "/").contains { $0.hasPrefix(".") }
+}
+
 public func parseMountSource(_ from: String) -> (host: String, share: String)? {
     var s = from
     guard s.hasPrefix("//") else { return nil }

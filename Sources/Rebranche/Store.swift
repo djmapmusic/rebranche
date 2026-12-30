@@ -50,6 +50,11 @@ final class Store: ObservableObject {
     @Published var reachable: [String: Bool] = [:]
     /// Partages démontés exprès (serveur muet) : pas besoin de les noter aussi comme « perdus ».
     private var expectedGone: Set<String> = []
+    /// Montages automatiques qui ont dépassé le délai mais sont encore en cours chez macOS :
+    /// on n'en relance pas un autre (il se monterait sous « Nom-1 »).
+    private var lateMounts: Set<String> = []
+    /// Message affiché après « S'identifier… » ; effacé dès que la liste du serveur réussit.
+    private static let loginHint = String(localized: "Identifie-toi dans la fenêtre du Finder (coche « Mémoriser dans le trousseau »), puis clique sur ↻.")
     /// Échecs de suite, pour le voyant et l'historique.
     private var healthMisses = SilenceTracker()
     /// Le Mac est en veille : aucune vérification (macOS se réveille parfois brièvement, sans réseau).
@@ -279,16 +284,36 @@ final class Store: ObservableObject {
                     self.save()
                     log.info("Adresse matérielle de \(s.name, privacy: .public) : \(m, privacy: .public)")
                 }
+                let before = self.listState[s.id]
                 switch result {
                 case .ok(let names):
                     self.shares[s.id] = names
                     self.listState[s.id] = .ok
                     self.noteReachable(s, true)
+                    if self.message == Store.loginHint { self.message = nil }
                     self.save()
-                case .failed(.needsLogin): self.listState[s.id] = .needsLogin; self.noteReachable(s, true)
-                case .failed(.unreachable): self.listState[s.id] = .unreachable; self.noteReachable(s, false)
+                case .failed(.needsLogin):
+                    self.noteReachable(s, true)
+                    // Un de ses partages est déjà connecté : on est donc identifié. On montre la liste
+                    // connue plus les partages connectés, au lieu de redemander l'identification.
+                    let here = self.mounted.filter { self.matches(s, host: $0.host) }.map(\.share)
+                    if here.isEmpty {
+                        self.listState[s.id] = .needsLogin
+                        if before != .needsLogin { Journal.write("Liste des partages de \(s.name) : identification requise") }
+                    } else {
+                        var names = self.shares[s.id] ?? []
+                        for n in here where !names.contains(where: { $0.lowercased() == n.lowercased() }) { names.append(n) }
+                        self.shares[s.id] = names
+                        self.listState[s.id] = .ok
+                        if self.message == Store.loginHint { self.message = nil }
+                        Journal.write("Liste des partages de \(s.name) refusée, mais \(here.count) partage(s) connecté(s) : liste connue affichée")
+                    }
+                case .failed(.unreachable):
+                    self.listState[s.id] = .unreachable; self.noteReachable(s, false)
+                    if before != .unreachable { Journal.write("Liste des partages de \(s.name) : serveur injoignable") }
                 case .failed(.other(let m)):
                     log.error("Liste des partages de \(s.name, privacy: .public) : \(m, privacy: .public)")
+                    if before != .error(m) { Journal.write("Liste des partages de \(s.name) : erreur (\(m))") }
                     self.listState[s.id] = .error(m)
                 }
             }
@@ -300,7 +325,7 @@ final class Store: ObservableObject {
     func login(_ s: Server) {
         if Store.demo { return }
         if let url = URL(string: "smb://" + urlHost(s.host)) { NSWorkspace.shared.open(url) }
-        message = String(localized: "Identifie-toi dans la fenêtre du Finder (coche « Mémoriser dans le trousseau »), puis clique sur ↻.")
+        message = Store.loginHint
     }
 
     // MARK: Alias (même serveur sous plusieurs noms)
@@ -339,7 +364,16 @@ final class Store: ObservableObject {
                               String(localized: "« \(old.share) » sur \(s.name) n'est plus connecté. Rebranché le reconnectera dès que possible."))
             }
         }
+        let added = m.filter { !mounted.contains($0) }
         mounted = m
+        // Un partage vient d'apparaître (identification dans le Finder, reconnexion…) :
+        // la liste de son serveur peut maintenant réussir.
+        for s in servers where added.contains(where: { matches(s, host: $0.host) }) {
+            switch listState[s.id] {
+            case .ok?, .loading?: break
+            default: refreshShares(s)
+            }
+        }
     }
 
     func key(_ server: Server, _ share: String) -> String { shareKey(server.id, share) }
@@ -374,7 +408,7 @@ final class Store: ObservableObject {
 
     func connect(_ s: Server, _ share: String, interactive: Bool) async {
         let k = key(s, share)
-        guard !busy.contains(k) else { return }
+        guard !busy.contains(k), !lateMounts.contains(k) else { return }
         busy.insert(k)
         defer { busy.remove(k) }
         if Store.demo {
@@ -391,7 +425,10 @@ final class Store: ObservableObject {
         let user = keychainAccount(for: s)
         log.info("Connexion \(interactive ? "manuelle" : "automatique", privacy: .public) : \(share, privacy: .public) sur \(s.name, privacy: .public)")
         let t0 = Date()
-        let rc = await mountShare(host: s.host, user: user, share: share, interactive: interactive, hidden: hideFromDesktop)
+        let rc = await mountShare(host: s.host, user: user, share: share, interactive: interactive, hidden: hideFromDesktop,
+                                  late: { [weak self] status in
+            Task { @MainActor in self?.lateMountFinished(s, share, status: status, started: t0) }
+        })
         refreshMounted()
         let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
         if rc == 0 || rc == EEXIST || mountedShare(s, share) != nil {
@@ -405,10 +442,35 @@ final class Store: ObservableObject {
                               String(localized: "« \(share) » sur \(s.name) est de nouveau connecté."))
             }
         } else {
+            if rc == ETIMEDOUT && !interactive {
+                // macOS travaille encore : on attend son résultat au lieu de relancer (voir mountShare).
+                lateMounts.insert(k)
+                Journal.write("Toujours en cours après \(secs) s : \(share) sur \(s.name), on attend la réponse de macOS")
+                return
+            }
             log.error("Échec \(share, privacy: .public) : code \(rc)")
             Journal.write("Échec (\(interactive ? "manuel" : "auto")) : \(share) sur \(s.name), code \(rc) (\(describeMountError(rc))), \(secs) s")
             if interactive { message = String(localized: "\(share) : \(describeMountError(rc))") }
             else if shouldRecordFailure(history, server: s.id, share: share, now: Date()) { record(.failed, s, share) }
+        }
+    }
+
+    /// Résultat d'un montage automatique qui avait dépassé le délai.
+    private func lateMountFinished(_ s: Server, _ share: String, status: Int32, started: Date) {
+        lateMounts.remove(key(s, share))
+        refreshMounted()
+        let secs = String(format: "%.1f", Date().timeIntervalSince(started))
+        if status == 0 || status == EEXIST || mountedShare(s, share) != nil {
+            Journal.write("Connecté (auto, en retard) : \(share) sur \(s.name), \(secs) s, chemin \(mountedShare(s, share)?.path ?? "?")")
+            record(.restored, s, share)
+            if notifyReconnect {
+                Notifier.post(String(localized: "Partage reconnecté"),
+                              String(localized: "« \(share) » sur \(s.name) est de nouveau connecté."))
+            }
+        } else {
+            Journal.write("Échec (auto, en retard) : \(share) sur \(s.name), code \(status) (\(describeMountError(status))), \(secs) s")
+            if shouldRecordFailure(history, server: s.id, share: share, now: Date()) { record(.failed, s, share) }
+            reconnectSoon(20)
         }
     }
 
@@ -480,7 +542,7 @@ final class Store: ObservableObject {
             }
             return
         }
-        for w in wanted where !busy.contains(w.key) {
+        for w in wanted where !busy.contains(w.key) && !lateMounts.contains(w.key) {
             guard let s = servers.first(where: { $0.id == w.server }), mountedShare(s, w.share) == nil else { continue }
             busy.insert(w.key)                       // réservé tout de suite : pas de double tentative
             Task {
@@ -501,8 +563,8 @@ final class Store: ObservableObject {
         let n = await Task.detached { detectCurrentNetwork() }.value
         if n != network {
             log.info("Réseau : routeur \(n.routerIP ?? "?", privacy: .public) \(n.routerMAC ?? "?", privacy: .public), VPN \(n.vpnActive ? "oui" : "non", privacy: .public)")
-            Journal.write("Réseau changé (VPN : \(n.vpnActive ? "oui" : "non"), réseau connu : \(networkAllowed ? "oui" : "non"))")
             network = n
+            Journal.write("Réseau changé (VPN : \(n.vpnActive ? "oui" : "non"), réseau connu : \(networkAllowed ? "oui" : "non"))")
         }
     }
 

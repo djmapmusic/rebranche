@@ -21,6 +21,8 @@
 "Coche les partages d'un serveur, puis clique « Connecter la sélection ». Ensuite, Rebranché les reconnecte tout seul." = "Check a server's shares, then click “Connect selected”. From then on, Rebranche reconnects them by itself.";
 "Rebranché vit dans la barre des menus" = "Rebranche lives in the menu bar";
 "Son icône est en haut de l'écran, près de l'heure. Un point orange veut dire qu'un dossier attend d'être reconnecté." = "Its icon is at the top of the screen, near the clock. An orange dot means a share is waiting to reconnect.";
+"Tu ne vois pas l'icône ?" = "Can't see the icon?";
+"Sur un Mac à encoche, macOS cache les icônes qui ne rentrent plus dans la barre des menus. Retire une autre icône, ou rouvre Rebranché depuis le dossier Applications : sa fenêtre s'affiche." = "On a Mac with a notch, macOS hides menu bar icons that no longer fit. Remove another icon, or open Rebranche again from the Applications folder: its window appears.";
 "Raccourci clavier : %@" = "Keyboard shortcut: %@";
 "Il ouvre ou ferme la fenêtre de Rebranché, peu importe l'app devant." = "It opens or closes the Rebranche window from any app.";
 "Ouvrir Rebranché à l'ouverture de session" = "Open Rebranche at login";

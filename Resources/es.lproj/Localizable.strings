@@ -21,6 +21,8 @@
 "Coche les partages d'un serveur, puis clique « Connecter la sélection ». Ensuite, Rebranché les reconnecte tout seul." = "Marca las carpetas de un servidor y haz clic en «Conectar selección». Después, Rebranché las reconecta solo.";
 "Rebranché vit dans la barre des menus" = "Rebranché vive en la barra de menús";
 "Son icône est en haut de l'écran, près de l'heure. Un point orange veut dire qu'un dossier attend d'être reconnecté." = "Su icono está arriba de la pantalla, cerca de la hora. Un punto naranja indica que una carpeta espera reconectarse.";
+"Tu ne vois pas l'icône ?" = "¿No ves el icono?";
+"Sur un Mac à encoche, macOS cache les icônes qui ne rentrent plus dans la barre des menus. Retire une autre icône, ou rouvre Rebranché depuis le dossier Applications : sa fenêtre s'affiche." = "En un Mac con muesca, macOS oculta los iconos que ya no caben en la barra de menús. Quita otro icono, o vuelve a abrir Rebranché desde la carpeta Aplicaciones: aparecerá su ventana.";
 "Raccourci clavier : %@" = "Atajo de teclado: %@";
 "Il ouvre ou ferme la fenêtre de Rebranché, peu importe l'app devant." = "Abre o cierra la ventana de Rebranché desde cualquier app.";
 "Ouvrir Rebranché à l'ouverture de session" = "Abrir Rebranché al iniciar sesión";

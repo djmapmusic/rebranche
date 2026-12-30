@@ -31,7 +31,9 @@ func currentSMBMounts() -> [MountedShare] {
         var fs = b[i]
         guard cString(&fs.f_fstypename) == "smbfs",
               let src = parseMountSource(cString(&fs.f_mntfromname)) else { continue }
-        out.append(MountedShare(host: src.host, share: src.share, path: cString(&fs.f_mntonname)))
+        let path = cString(&fs.f_mntonname)
+        if isSystemMount(path: path) { continue }
+        out.append(MountedShare(host: src.host, share: src.share, path: path))
     }
     return out.sorted { $0.share.localizedCaseInsensitiveCompare($1.share) == .orderedAscending }
 }
@@ -137,9 +139,13 @@ func listShares(host: String, user: String?) -> ListResult {
 
 /// Monte smb://utilisateur@hôte/partage avec NetFS (le moteur du Finder). Retourne 0 si OK.
 /// - Montage « souple » : si le serveur disparaît, les accès échouent au lieu de figer le Finder.
-/// - Sans fenêtre (reconnexion automatique), on abandonne après `timeout` secondes.
+/// - Sans fenêtre (reconnexion automatique), on arrête d'attendre après `timeout` secondes et on
+///   retourne ETIMEDOUT, mais la demande continue : l'annuler laisse un dossier vide dans /Volumes,
+///   et la tentative suivante se monterait alors sous « Nom-1 ». Le résultat tardif arrive par `late`.
+///   Après `giveUp` secondes sans réponse, la demande est vraiment annulée.
 func mountShare(host: String, user: String?, share: String, interactive: Bool, hidden: Bool,
-                timeout: Double = 45) async -> Int32 {
+                timeout: Double = 45, giveUp: Double = 240,
+                late: (@Sendable (Int32) -> Void)? = nil) async -> Int32 {
     guard let url = makeShareURL(host: host, user: user, share: share) else { return EINVAL }
 
     let openOpts = NSMutableDictionary()
@@ -149,23 +155,46 @@ func mountShare(host: String, user: String?, share: String, interactive: Bool, h
     if hidden { mountOpts["MountFlags"] = NSNumber(value: MNT_DONTBROWSE) } // kNetFSMountFlagsKey
 
     return await withCheckedContinuation { cont in
-        let once = Once()
+        let state = MountWait()
         var req: AsyncRequestID?
         let rc = NetFSMountURLAsync(url as CFURL, nil, nil, nil, openOpts, mountOpts, &req, DispatchQueue.global()) { status, _, _ in
-            once.run { cont.resume(returning: status) }
+            if state.finish() { cont.resume(returning: status) } else { late?(status) }
         }
         if rc != 0 {
-            once.run { cont.resume(returning: rc) }
+            if state.finish() { cont.resume(returning: rc) }
         } else if !interactive, let r = req {
             nonisolated(unsafe) let rid = r
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
-                once.run {
-                    NetFSMountURLCancel(rid)
-                    cont.resume(returning: ETIMEDOUT)
-                }
+                if state.answerEarly() { cont.resume(returning: ETIMEDOUT) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + giveUp) {
+                if !state.isFinished { NetFSMountURLCancel(rid) }
             }
         }
     }
+}
+
+/// Suit une demande de montage : réponse déjà donnée à l'appelant ? demande terminée ?
+private final class MountWait: @unchecked Sendable {
+    private let lock = NSLock()
+    private var answered = false
+    private var finished = false
+    /// La demande se termine. Vrai s'il faut encore répondre à l'appelant (sinon : résultat tardif).
+    func finish() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        finished = true
+        if answered { return false }
+        answered = true
+        return true
+    }
+    /// Délai dépassé : vrai s'il faut répondre ETIMEDOUT maintenant.
+    func answerEarly() -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        if answered { return false }
+        answered = true
+        return true
+    }
+    var isFinished: Bool { lock.lock(); defer { lock.unlock() }; return finished }
 }
 
 /// Démonte de force un partage dont le serveur ne répond plus (évite un Finder figé).

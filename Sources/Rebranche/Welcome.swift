@@ -38,6 +38,8 @@ struct WelcomeView: View {
                             detail: Text("Coche les partages d'un serveur, puis clique « Connecter la sélection ». Ensuite, Rebranché les reconnecte tout seul."))
                 WelcomeStep(icon: "menubar.rectangle", title: Text("Rebranché vit dans la barre des menus"),
                             detail: Text("Son icône est en haut de l'écran, près de l'heure. Un point orange veut dire qu'un dossier attend d'être reconnecté."))
+                WelcomeStep(icon: "eye.slash", title: Text("Tu ne vois pas l'icône ?"),
+                            detail: Text("Sur un Mac à encoche, macOS cache les icônes qui ne rentrent plus dans la barre des menus. Retire une autre icône, ou rouvre Rebranché depuis le dossier Applications : sa fenêtre s'affiche."))
                 if let k = hotKeyLabel {
                     WelcomeStep(icon: "keyboard", title: Text("Raccourci clavier : \(k)"),
                                 detail: Text("Il ouvre ou ferme la fenêtre de Rebranché, peu importe l'app devant."))
