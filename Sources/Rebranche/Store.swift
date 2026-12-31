@@ -427,7 +427,7 @@ final class Store: ObservableObject {
         let t0 = Date()
         let rc = await mountShare(host: s.host, user: user, share: share, interactive: interactive, hidden: hideFromDesktop,
                                   late: { [weak self] status in
-            Task { @MainActor in self?.lateMountFinished(s, share, status: status, started: t0) }
+            Task { @MainActor in self?.lateMountFinished(s, share, status: status, started: t0, interactive: interactive) }
         })
         refreshMounted()
         let secs = String(format: "%.1f", Date().timeIntervalSince(t0))
@@ -442,10 +442,11 @@ final class Store: ObservableObject {
                               String(localized: "« \(share) » sur \(s.name) est de nouveau connecté."))
             }
         } else {
-            if rc == ETIMEDOUT && !interactive {
+            if rc == ETIMEDOUT {
                 // macOS travaille encore : on attend son résultat au lieu de relancer (voir mountShare).
                 lateMounts.insert(k)
-                Journal.write("Toujours en cours après \(secs) s : \(share) sur \(s.name), on attend la réponse de macOS")
+                Journal.write("Toujours en cours après \(secs) s (\(interactive ? "manuel" : "auto")) : \(share) sur \(s.name), on attend la réponse de macOS")
+                if interactive { message = String(localized: "« \(share) » : macOS ne répond pas encore. Rebranché attend sa réponse. Si rien ne se passe, redémarre le Mac (le Finder est sans doute bloqué lui aussi).") }
                 return
             }
             log.error("Échec \(share, privacy: .public) : code \(rc)")
@@ -456,19 +457,25 @@ final class Store: ObservableObject {
     }
 
     /// Résultat d'un montage automatique qui avait dépassé le délai.
-    private func lateMountFinished(_ s: Server, _ share: String, status: Int32, started: Date) {
+    private func lateMountFinished(_ s: Server, _ share: String, status: Int32, started: Date, interactive: Bool) {
         lateMounts.remove(key(s, share))
         refreshMounted()
         let secs = String(format: "%.1f", Date().timeIntervalSince(started))
         if status == 0 || status == EEXIST || mountedShare(s, share) != nil {
-            Journal.write("Connecté (auto, en retard) : \(share) sur \(s.name), \(secs) s, chemin \(mountedShare(s, share)?.path ?? "?")")
+            Journal.write("Connecté (\(interactive ? "manuel" : "auto"), en retard) : \(share) sur \(s.name), \(secs) s, chemin \(mountedShare(s, share)?.path ?? "?")")
+            if interactive {
+                wanted.insert(Wanted(server: s.id, share: share)); save()
+                if message?.hasPrefix("« \(share) »") == true { message = nil }
+                return
+            }
             record(.restored, s, share)
             if notifyReconnect {
                 Notifier.post(String(localized: "Partage reconnecté"),
                               String(localized: "« \(share) » sur \(s.name) est de nouveau connecté."))
             }
         } else {
-            Journal.write("Échec (auto, en retard) : \(share) sur \(s.name), code \(status) (\(describeMountError(status))), \(secs) s")
+            Journal.write("Échec (\(interactive ? "manuel" : "auto"), en retard) : \(share) sur \(s.name), code \(status) (\(describeMountError(status))), \(secs) s")
+            if interactive { message = String(localized: "\(share) : \(describeMountError(status))"); return }
             if shouldRecordFailure(history, server: s.id, share: share, now: Date()) { record(.failed, s, share) }
             reconnectSoon(20)
         }

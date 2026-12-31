@@ -6,7 +6,8 @@
 - Fixed: the "Sign in in the Finder window…" hint now goes away once the server's list works.
 - Fixed: a share could come back as "Name-1" after a slow login. A reconnection that takes longer than 45 s is no longer cancelled (which left an empty folder in /Volumes); Rebranche waits for macOS's answer instead of starting a second one.
 - Fixed: Time Machine backups to a NAS were counted as disconnections of the "Time Machine" share (macOS mounts it in a hidden folder during each backup). Those system mounts are now ignored.
-- Fixed: the menu bar window stays attached under the menu bar when it gets smaller (e.g. after "Disconnect All").
+- Fixed: the menu bar window stays attached under the menu bar when it gets smaller (folded server, "Disconnect All"). It now fits its content.
+- Manual connections no longer spin forever when macOS stops answering (its connection service can get stuck, and then the Finder is stuck too): after 2 minutes, Rebranche explains and keeps waiting for macOS's answer, without starting a second connection.
 - Fixed: the log said "known network: no" by mistake when the network changed.
 - The log now notes when a server's share list fails (sign-in needed, unreachable, error).
 - Welcome window: tip for Macs with a notch, where macOS hides menu bar icons that don't fit.

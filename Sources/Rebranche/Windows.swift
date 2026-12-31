@@ -255,50 +255,31 @@ struct MenuBarIcon: View {
 
 // MARK: - Fenêtre de la barre des menus
 
-/// Garde la fenêtre de la barre des menus collée sous la barre quand son contenu rapetisse
-/// (ex. après « Tout déconnecter ») : sans ça, macOS garde le bas de la fenêtre en place
-/// et la fenêtre flotte au milieu de l'écran.
+/// Ajuste la fenêtre de la barre des menus à la hauteur de son contenu, en gardant son haut
+/// collé sous la barre. Pendant qu'elle est ouverte, macOS ne la redimensionne pas : quand le
+/// contenu rapetisse (serveur replié, « Tout déconnecter »), il flotterait au milieu.
 private struct MenuBarTopAnchor: NSViewRepresentable {
+    let height: CGFloat
     func makeNSView(context: Context) -> AnchorView { AnchorView() }
-    func updateNSView(_ v: AnchorView, context: Context) {}
+    func updateNSView(_ v: AnchorView, context: Context) { v.fit(height) }
 
     final class AnchorView: NSView {
-        private var top: CGFloat?
-        private var observers: [NSObjectProtocol] = []
-        private var fixing = false
-
+        private var wanted: CGFloat = 0
+        func fit(_ h: CGFloat) {
+            wanted = h
+            // Après la mise en page en cours, pour ne pas changer la fenêtre en plein calcul.
+            DispatchQueue.main.async { [weak self] in self?.apply() }
+        }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            observers.forEach { NotificationCenter.default.removeObserver($0) }
-            observers = []
-            guard let w = window else { return }
-            top = nil
-            let nc = NotificationCenter.default
-            // Position de référence : le haut de la fenêtre quand elle s'ouvre ou se déplace.
-            for name in [NSWindow.didBecomeKeyNotification, NSWindow.didMoveNotification] {
-                observers.append(nc.addObserver(forName: name, object: w, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.remember() }
-                })
-            }
-            observers.append(nc.addObserver(forName: NSWindow.didResizeNotification, object: w, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.reanchor() }
-            })
-            DispatchQueue.main.async { [weak self] in self?.remember() }
+            DispatchQueue.main.async { [weak self] in self?.apply() }
         }
-
-        private func remember() {
-            guard !fixing, let w = window, w.isVisible else { return }
-            top = w.frame.maxY
+        private func apply() {
+            let h = wanted.rounded(.up)
+            guard let w = window, h > 20, abs(w.frame.height - h) > 0.5 else { return }
+            let top = w.frame.maxY
+            w.setFrame(NSRect(x: w.frame.minX, y: top - h, width: w.frame.width, height: h), display: true)
         }
-
-        private func reanchor() {
-            guard let w = window, let t = top, abs(w.frame.maxY - t) > 0.5 else { return }
-            fixing = true
-            w.setFrameTopLeftPoint(NSPoint(x: w.frame.minX, y: t))
-            fixing = false
-        }
-
-        deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
     }
 }
 
@@ -307,13 +288,17 @@ private struct MenuBarTopAnchor: NSViewRepresentable {
 @main
 struct RebrancheApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    /// Hauteur du contenu de la fenêtre de la barre des menus (voir MenuBarTopAnchor).
+    @State private var menuHeight: CGFloat = 0
 
     var body: some Scene {
         MenuBarExtra {
             ContentView()
                 .environmentObject(delegate.store)
                 .environmentObject(delegate.actions)
-                .background(MenuBarTopAnchor())
+                .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { menuHeight = $0 }
+                .frame(maxHeight: .infinity, alignment: .top)
+                .background(MenuBarTopAnchor(height: menuHeight))
         } label: {
             MenuBarIcon(store: delegate.store)
         }

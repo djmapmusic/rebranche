@@ -139,12 +139,12 @@ func listShares(host: String, user: String?) -> ListResult {
 
 /// Monte smb://utilisateur@hôte/partage avec NetFS (le moteur du Finder). Retourne 0 si OK.
 /// - Montage « souple » : si le serveur disparaît, les accès échouent au lieu de figer le Finder.
-/// - Sans fenêtre (reconnexion automatique), on arrête d'attendre après `timeout` secondes et on
-///   retourne ETIMEDOUT, mais la demande continue : l'annuler laisse un dossier vide dans /Volumes,
+/// - Après `timeout` secondes (45 s en automatique, 120 s à la main, le temps de taper un mot de passe),
+///   on arrête d'attendre et on retourne ETIMEDOUT, mais la demande continue : l'annuler laisse un dossier vide dans /Volumes,
 ///   et la tentative suivante se monterait alors sous « Nom-1 ». Le résultat tardif arrive par `late`.
 ///   Après `giveUp` secondes sans réponse, la demande est vraiment annulée.
 func mountShare(host: String, user: String?, share: String, interactive: Bool, hidden: Bool,
-                timeout: Double = 45, giveUp: Double = 240,
+                timeout: Double? = nil, giveUp: Double? = nil,
                 late: (@Sendable (Int32) -> Void)? = nil) async -> Int32 {
     guard let url = makeShareURL(host: host, user: user, share: share) else { return EINVAL }
 
@@ -162,12 +162,14 @@ func mountShare(host: String, user: String?, share: String, interactive: Bool, h
         }
         if rc != 0 {
             if state.finish() { cont.resume(returning: rc) }
-        } else if !interactive, let r = req {
+        } else if let r = req {
             nonisolated(unsafe) let rid = r
-            DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
+            let wait = timeout ?? (interactive ? 120 : 45)
+            let stop = giveUp ?? (interactive ? 600 : 240)
+            DispatchQueue.global().asyncAfter(deadline: .now() + wait) {
                 if state.answerEarly() { cont.resume(returning: ETIMEDOUT) }
             }
-            DispatchQueue.global().asyncAfter(deadline: .now() + giveUp) {
+            DispatchQueue.global().asyncAfter(deadline: .now() + stop) {
                 if !state.isFinished { NetFSMountURLCancel(rid) }
             }
         }
