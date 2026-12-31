@@ -1,8 +1,8 @@
 # Changelog
 
-## 1.3.2 — 2026-12-29
+## 1.3.2 — 2026-12-30
 
-- Fixed: "Sign In…" could stay on a server after signing in (or after a restart, even with its shares reconnected). The list refreshes as soon as one of the server's shares is connected, and a server with connected shares no longer asks to sign in.
+- Fixed: "Sign in…" could stay on a server after signing in (or after a restart, even with its shares reconnected). The list refreshes as soon as one of the server's shares is connected, and a server with connected shares no longer asks to sign in.
 - Fixed: the "Sign in in the Finder window…" hint now goes away once the server's list works.
 - Fixed: a share could come back as "Name-1" after a slow login. A reconnection that takes longer than 45 s is no longer cancelled (which left an empty folder in /Volumes); Rebranche waits for macOS's answer instead of starting a second one.
 - Fixed: Time Machine backups to a NAS were counted as disconnections of the "Time Machine" share (macOS mounts it in a hidden folder during each backup). Those system mounts are now ignored.
